@@ -6,11 +6,15 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { StringDecoder } = require('node:string_decoder');
 
-const HOST = '127.0.0.1';
-const PORT = 3000;
+const HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const PUBLIC_INDEX = path.join(PUBLIC_DIR, 'index.html');
 const PUBLIC_MARKED = path.join(PUBLIC_DIR, 'marked.min.js');
+const DATA_DIR = process.env.POCKET_AGY_DATA_DIR || path.join(__dirname, 'data');
+const BG_DIR = path.join(DATA_DIR, 'backgrounds');
+const SKINS_DIR = path.join(DATA_DIR, 'skins');
+const UI_STATE_FILE = path.join(DATA_DIR, 'ui-state.json');
 const AGY_BIN_PATH = '/root/.local/bin/agy';
 const LOCAL_BIN_DIR = '/root/.local/bin';
 
@@ -19,7 +23,26 @@ const ANSI_REGEX = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
 
 const VALID_MODES = new Set(['plan', 'accept-edits', 'auto']);
 const VALID_EFFORTS = new Set(['Default', 'low', 'medium', 'high', 'xhigh', 'max']);
-const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5MB
+const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5MB cho JSON & code UI
+const MAX_BG_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB cho ảnh/GIF hình nền
+
+const BG_MIME_TO_EXT = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif',
+};
+
+const EXT_TO_BG_MIME = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+};
 const MAX_INLINE_PROMPT_BYTES = 100 * 1024; // 100KB (dưới ngưỡng MAX_ARG_STRLEN 128KB của Linux)
 const WORKER_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // Tự giải phóng worker nhàn rỗi sau 30 phút
 
@@ -330,9 +353,328 @@ function preloadMarkedJs() {
 }
 
 /**
- * Phục vụ trang giao diện chính public/index.html
+ * Đọc raw binary Buffer từ request POST (dùng cho upload ảnh nền lên tới 25MB)
  */
-function handleServeIndex(req, res) {
+function readRawBody(req, maxBytes = MAX_BG_UPLOAD_BYTES) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let totalBytes = 0;
+
+    req.on('data', (chunk) => {
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) {
+        reject(
+          Object.assign(
+            new Error(`Dung lượng file tải lên vượt quá giới hạn ${Math.round(maxBytes / 1024 / 1024)}MB.`),
+            { statusCode: 413 }
+          )
+        );
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', (err) => reject(err));
+  });
+}
+
+// ===== QUẢN LÝ CUSTOM BACKGROUND & CUSTOM UI TRÊN SERVER =====
+const DEFAULT_UI_STATE = {
+  activeSkinId: '',
+  background: {
+    mode: 'none', // 'none' | 'preset' | 'image' | 'url'
+    preset: 'aurora',
+    imageUrl: '',
+    dim: 42,
+    cardOpacity: 84,
+    blur: 10,
+  },
+  themeVars: {
+    accent: '#3b82f6',
+    userBubble: '#1d3557',
+    fontSize: 15,
+    radius: 14,
+    fullWidth: false,
+  },
+  inlineCss: '',
+  skins: [],
+  backgrounds: [],
+};
+
+let uiStateCache = null;
+
+function ensureUiDirs() {
+  fs.mkdirSync(BG_DIR, { recursive: true });
+  fs.mkdirSync(SKINS_DIR, { recursive: true });
+}
+
+function clampNum(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function sanitizeHexColor(val, fallback) {
+  if (typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim())) {
+    return val.trim().toLowerCase();
+  }
+  return fallback;
+}
+
+function normalizeUiState(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const bg = src.background && typeof src.background === 'object' ? src.background : {};
+  const tv = src.themeVars && typeof src.themeVars === 'object' ? src.themeVars : {};
+
+  const validBgModes = new Set(['none', 'preset', 'image', 'url']);
+  const validPresets = new Set(['amoled', 'aurora', 'cyberpunk', 'sunset', 'ocean', 'forest']);
+
+  const skins = Array.isArray(src.skins)
+    ? src.skins
+        .filter((s) => s && typeof s.id === 'string' && typeof s.filename === 'string' && path.basename(s.filename) === s.filename)
+        .map((s) => ({
+          id: s.id,
+          name: typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 120) : s.filename,
+          type: ['css', 'html', 'json'].includes(s.type) ? s.type : 'css',
+          filename: s.filename,
+          size: Number(s.size) || 0,
+          createdAt: s.createdAt || new Date().toISOString(),
+        }))
+    : [];
+
+  const backgrounds = Array.isArray(src.backgrounds)
+    ? src.backgrounds
+        .filter((b) => b && typeof b.id === 'string' && typeof b.filename === 'string' && path.basename(b.filename) === b.filename)
+        .map((b) => ({
+          id: b.id,
+          name: typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 120) : b.filename,
+          url: `/uploads/${b.filename}`,
+          filename: b.filename,
+          size: Number(b.size) || 0,
+          createdAt: b.createdAt || new Date().toISOString(),
+        }))
+    : [];
+
+  const activeSkinId = typeof src.activeSkinId === 'string' && skins.some((s) => s.id === src.activeSkinId)
+    ? src.activeSkinId
+    : '';
+
+  return {
+    activeSkinId,
+    background: {
+      mode: validBgModes.has(bg.mode) ? bg.mode : 'none',
+      preset: validPresets.has(bg.preset) ? bg.preset : 'aurora',
+      imageUrl: typeof bg.imageUrl === 'string' ? bg.imageUrl.trim().slice(0, 2000) : '',
+      dim: clampNum(bg.dim, 0, 92, DEFAULT_UI_STATE.background.dim),
+      cardOpacity: clampNum(bg.cardOpacity, 20, 100, DEFAULT_UI_STATE.background.cardOpacity),
+      blur: clampNum(bg.blur, 0, 28, DEFAULT_UI_STATE.background.blur),
+    },
+    themeVars: {
+      accent: sanitizeHexColor(tv.accent, DEFAULT_UI_STATE.themeVars.accent),
+      userBubble: sanitizeHexColor(tv.userBubble, DEFAULT_UI_STATE.themeVars.userBubble),
+      fontSize: clampNum(tv.fontSize, 13, 19, DEFAULT_UI_STATE.themeVars.fontSize),
+      radius: clampNum(tv.radius, 0, 26, DEFAULT_UI_STATE.themeVars.radius),
+      fullWidth: Boolean(tv.fullWidth),
+    },
+    inlineCss: typeof src.inlineCss === 'string' ? src.inlineCss.slice(0, 200000) : '',
+    skins,
+    backgrounds,
+  };
+}
+
+function getUiState() {
+  if (uiStateCache) return uiStateCache;
+  ensureUiDirs();
+  try {
+    if (fs.existsSync(UI_STATE_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(UI_STATE_FILE, 'utf8'));
+      uiStateCache = normalizeUiState(raw);
+      return uiStateCache;
+    }
+  } catch {
+    // Fallback về cấu hình mặc định nếu file JSON lỗi
+  }
+  uiStateCache = normalizeUiState(DEFAULT_UI_STATE);
+  return uiStateCache;
+}
+
+function saveUiState(nextState) {
+  ensureUiDirs();
+  const normalized = normalizeUiState(nextState);
+  const tmpFile = `${UI_STATE_FILE}.tmp.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(tmpFile, JSON.stringify(normalized, null, 2), 'utf8');
+  fs.renameSync(tmpFile, UI_STATE_FILE);
+  uiStateCache = normalized;
+  return normalized;
+}
+
+/**
+ * Biên dịch nội dung skin đang bật (.css hoặc .json) thành chuỗi CSS để áp dụng tức thì
+ */
+function buildActiveSkinBundle(stateObj) {
+  const result = {
+    skinMeta: null,
+    skinCss: '',
+    skinJsonConfig: null,
+  };
+  if (!stateObj.activeSkinId) return result;
+  const skin = stateObj.skins.find((s) => s.id === stateObj.activeSkinId);
+  if (!skin) return result;
+
+  result.skinMeta = skin;
+  if (skin.type === 'html') {
+    return result;
+  }
+
+  const skinPath = path.join(SKINS_DIR, skin.filename);
+  try {
+    const rawContent = fs.readFileSync(skinPath, 'utf8');
+    if (skin.type === 'css') {
+      result.skinCss = rawContent;
+    } else if (skin.type === 'json') {
+      const parsed = JSON.parse(rawContent);
+      if (parsed && typeof parsed === 'object') {
+        result.skinJsonConfig = parsed;
+        const varLines = [];
+        if (parsed.vars && typeof parsed.vars === 'object') {
+          for (const [k, v] of Object.entries(parsed.vars)) {
+            if (/^--[a-zA-Z0-9_-]+$/.test(k) && typeof v === 'string' && !/[{};<>]/.test(v)) {
+              varLines.push(`  ${k}: ${v};`);
+            }
+          }
+        }
+        const rootBlock = varLines.length ? `:root {\n${varLines.join('\n')}\n}\n` : '';
+        const extraCss = typeof parsed.customCss === 'string' ? parsed.customCss : '';
+        result.skinCss = rootBlock + extraCss;
+      }
+    }
+  } catch {
+    // ignore missing/corrupt skin file
+  }
+  return result;
+}
+
+function buildUiApiPayload() {
+  const st = getUiState();
+  const bundle = buildActiveSkinBundle(st);
+  return {
+    ...st,
+    activeSkinType: bundle.skinMeta ? bundle.skinMeta.type : '',
+    activeSkinName: bundle.skinMeta ? bundle.skinMeta.name : '',
+    activeSkinCss: bundle.skinCss,
+    activeSkinJson: bundle.skinJsonConfig,
+  };
+}
+
+/**
+ * Đoạn mã phao cứu hộ dùng Shadow DOM cô lập 100% với CSS bên ngoài khi chạy giao diện .html tùy chỉnh
+ */
+function buildHtmlSkinRescueSnippet(skinName) {
+  const safeTitle = JSON.stringify(skinName || 'Custom HTML UI');
+  return `
+<script>
+(function(){
+  if (window.__pocketAgyRescueMounted) return;
+  window.__pocketAgyRescueMounted = true;
+  if (sessionStorage.getItem('pocket_agy_hide_rescue') === '1') return;
+  function mount() {
+    var host = document.createElement('div');
+    host.id = 'pocket-agy-rescue-host';
+    host.style.cssText = 'all:initial;position:fixed;right:10px;top:calc(8px + env(safe-area-inset-top, 0px));z-index:2147483647;pointer-events:auto;';
+    var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12px;display:flex;align-items:center;gap:4px;background:rgba(15,19,26,0.88);color:#e2e8f0;border:1px solid rgba(96,165,250,0.45);border-radius:999px;padding:4px 8px;box-shadow:0 4px 14px rgba(0,0,0,0.5);backdrop-filter:blur(8px);';
+    var resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.textContent = '↩ UI Gốc';
+    resetBtn.title = 'Đang chạy: ' + ${safeTitle} + ' — Bấm để quay về giao diện mặc định';
+    resetBtn.style.cssText = 'all:unset;cursor:pointer;color:#93c5fd;font-weight:600;padding:2px 5px;font-size:11.5px;';
+    resetBtn.onclick = function() {
+      fetch('/api/ui/activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ skinId: '' })
+      }).finally(function() {
+        window.location.href = '/';
+      });
+    };
+    var hideBtn = document.createElement('button');
+    hideBtn.type = 'button';
+    hideBtn.textContent = '✕';
+    hideBtn.title = 'Ẩn nút này tạm thời (vào /?default=1 nếu muốn mở lại cài đặt gốc)';
+    hideBtn.style.cssText = 'all:unset;cursor:pointer;color:#94a3b8;padding:1px 4px;font-size:11px;border-left:1px solid rgba(148,163,184,0.25);';
+    hideBtn.onclick = function() {
+      sessionStorage.setItem('pocket_agy_hide_rescue', '1');
+      host.remove();
+    };
+    wrap.appendChild(resetBtn);
+    wrap.appendChild(hideBtn);
+    root.appendChild(wrap);
+    (document.body || document.documentElement).appendChild(host);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mount);
+  } else {
+    mount();
+  }
+})();
+</script>`;
+}
+
+/**
+ * Phục vụ trang giao diện chính:
+ * - Nếu có ?default=1 hoặc ?safe=1 -> luôn phục vụ public/index.html gốc
+ * - Nếu đang kích hoạt file .html Custom UI -> phục vụ file .html đó kèm nút cứu hộ Shadow DOM
+ */
+function handleServeIndex(req, res, urlObj) {
+  const forceDefault =
+    urlObj &&
+    (urlObj.searchParams.get('default') === '1' || urlObj.searchParams.get('safe') === '1');
+  const skipRescue = urlObj && urlObj.searchParams.get('norescue') === '1';
+
+  const uiState = getUiState();
+  if (!forceDefault && uiState.activeSkinId) {
+    const activeSkin = uiState.skins.find((s) => s.id === uiState.activeSkinId);
+    if (activeSkin && activeSkin.type === 'html') {
+      const customHtmlPath = path.join(SKINS_DIR, activeSkin.filename);
+      if (fs.existsSync(customHtmlPath)) {
+        fs.readFile(customHtmlPath, 'utf8', (err, htmlText) => {
+          if (err) {
+            serveDefaultIndexFile(req, res);
+            return;
+          }
+          let finalHtml = htmlText;
+          if (!skipRescue) {
+            const snippet = buildHtmlSkinRescueSnippet(activeSkin.name);
+            if (/<\/body>/i.test(finalHtml)) {
+              finalHtml = finalHtml.replace(/<\/body>/i, `${snippet}\n</body>`);
+            } else {
+              finalHtml += snippet;
+            }
+          }
+          const buf = Buffer.from(finalHtml, 'utf8');
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            'Content-Length': buf.length,
+          });
+          if (req.method === 'HEAD') {
+            res.end();
+            return;
+          }
+          res.end(buf);
+        });
+        return;
+      }
+    }
+  }
+
+  serveDefaultIndexFile(req, res);
+}
+
+function serveDefaultIndexFile(req, res) {
   fs.readFile(PUBLIC_INDEX, (err, content) => {
     if (err) {
       sendJson(res, 500, { error: 'Không tìm thấy file public/index.html.' });
@@ -349,6 +691,385 @@ function handleServeIndex(req, res) {
     }
     res.end(content);
   });
+}
+
+/**
+ * Phục vụ ảnh nền đã upload tại GET /uploads/<filename>
+ */
+function handleServeUploadedBackground(req, res, pathname) {
+  const rawName = decodeURIComponent(pathname.slice('/uploads/'.length));
+  if (!rawName || path.basename(rawName) !== rawName || rawName.includes('..')) {
+    sendJson(res, 400, { error: 'Tên file không hợp lệ.' });
+    return;
+  }
+  const ext = path.extname(rawName).toLowerCase();
+  const mime = EXT_TO_BG_MIME[ext];
+  if (!mime) {
+    sendJson(res, 404, { error: 'Định dạng file không được hỗ trợ.' });
+    return;
+  }
+  const filePath = path.join(BG_DIR, rawName);
+  fs.stat(filePath, (statErr, stats) => {
+    if (statErr || !stats.isFile()) {
+      sendJson(res, 404, { error: 'Không tìm thấy ảnh nền.' });
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': mime,
+      'Content-Length': stats.size,
+      'Cache-Control': 'public, max-age=604800, immutable',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', () => {
+      if (!res.writableEnded) res.end();
+    });
+    stream.pipe(res);
+  });
+}
+
+/**
+ * GET /api/ui/active.css -> Xuất stylesheet tổng hợp từ skin CSS/JSON đang bật + inlineCss
+ */
+function handleServeActiveCss(req, res, urlObj) {
+  if (urlObj && urlObj.searchParams.get('safe') === '1') {
+    res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('/* safe mode */');
+    return;
+  }
+  const st = getUiState();
+  const bundle = buildActiveSkinBundle(st);
+  const combined = [bundle.skinCss || '', st.inlineCss || ''].filter(Boolean).join('\n\n');
+  const buf = Buffer.from(combined, 'utf8');
+  res.writeHead(200, {
+    'Content-Type': 'text/css; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': buf.length,
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  res.end(buf);
+}
+
+/**
+ * POST /api/ui/config -> Cập nhật cấu hình hình nền, màu sắc, cỡ chữ, inlineCss
+ */
+async function handlePostUiConfig(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+    return;
+  }
+
+  const cur = getUiState();
+  const next = {
+    ...cur,
+    background: body.background ? { ...cur.background, ...body.background } : cur.background,
+    themeVars: body.themeVars ? { ...cur.themeVars, ...body.themeVars } : cur.themeVars,
+    inlineCss: typeof body.inlineCss === 'string' ? body.inlineCss : cur.inlineCss,
+    activeSkinId: typeof body.activeSkinId === 'string' ? body.activeSkinId : cur.activeSkinId,
+  };
+
+  if (body.resetDefault === true) {
+    next.activeSkinId = '';
+    next.background = { ...DEFAULT_UI_STATE.background };
+    next.themeVars = { ...DEFAULT_UI_STATE.themeVars };
+    next.inlineCss = '';
+  }
+
+  saveUiState(next);
+  sendJson(res, 200, buildUiApiPayload());
+}
+
+/**
+ * POST /api/ui/background -> Upload binary ảnh/GIF trực tiếp lên server
+ */
+async function handlePostUiBackground(req, res) {
+  const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  const rawFilenameHeader = String(req.headers['x-filename'] || 'background.jpg');
+  let originalName = 'background';
+  try {
+    originalName = decodeURIComponent(rawFilenameHeader).replace(/[^\w.\- ()\u00C0-\u1EF9]/g, '_');
+  } catch {
+    originalName = 'background';
+  }
+
+  let ext = BG_MIME_TO_EXT[contentType] || path.extname(originalName).toLowerCase();
+  if (!EXT_TO_BG_MIME[ext]) {
+    sendJson(res, 400, {
+      error: 'Chỉ hỗ trợ ảnh JPG, PNG, WEBP, GIF hoặc AVIF.',
+    });
+    return;
+  }
+
+  let buf;
+  try {
+    buf = await readRawBody(req, MAX_BG_UPLOAD_BYTES);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+    return;
+  }
+
+  if (!buf || buf.length === 0) {
+    sendJson(res, 400, { error: 'File ảnh tải lên bị trống.' });
+    return;
+  }
+
+  ensureUiDirs();
+  const id = `bg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const filename = `${id}${ext}`;
+  const fullPath = path.join(BG_DIR, filename);
+
+  try {
+    fs.writeFileSync(fullPath, buf);
+  } catch (err) {
+    sendJson(res, 500, { error: `Không thể lưu ảnh trên server: ${err.message}` });
+    return;
+  }
+
+  const cur = getUiState();
+  const bgItem = {
+    id,
+    name: originalName.slice(0, 100),
+    url: `/uploads/${filename}`,
+    filename,
+    size: buf.length,
+    createdAt: new Date().toISOString(),
+  };
+
+  const next = {
+    ...cur,
+    backgrounds: [bgItem, ...cur.backgrounds],
+    background: {
+      ...cur.background,
+      mode: 'image',
+      imageUrl: bgItem.url,
+    },
+  };
+
+  saveUiState(next);
+  sendJson(res, 200, buildUiApiPayload());
+}
+
+/**
+ * DELETE /api/ui/background?id=...
+ */
+function handleDeleteUiBackground(urlObj, res) {
+  const id = urlObj.searchParams.get('id') || '';
+  const cur = getUiState();
+  const found = cur.backgrounds.find((b) => b.id === id);
+  if (!found) {
+    sendJson(res, 404, { error: 'Không tìm thấy ảnh nền cần xóa.' });
+    return;
+  }
+
+  const filePath = path.join(BG_DIR, found.filename);
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  } catch {
+    // ignore
+  }
+
+  const remaining = cur.backgrounds.filter((b) => b.id !== id);
+  const isCurrent = cur.background.mode === 'image' && cur.background.imageUrl === found.url;
+  const next = {
+    ...cur,
+    backgrounds: remaining,
+    background: isCurrent
+      ? {
+          ...cur.background,
+          mode: remaining.length > 0 ? 'image' : 'none',
+          imageUrl: remaining.length > 0 ? remaining[0].url : '',
+        }
+      : cur.background,
+  };
+
+  saveUiState(next);
+  sendJson(res, 200, buildUiApiPayload());
+}
+
+/**
+ * POST /api/ui/skin -> Upload hoặc cập nhật file code giao diện (.css, .html, .json)
+ */
+async function handlePostUiSkin(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+    return;
+  }
+
+  const rawName = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : 'custom-ui.css';
+  const content = typeof body.content === 'string' ? body.content : '';
+  const updateId = typeof body.id === 'string' ? body.id.trim() : '';
+  const activate = body.activate !== false;
+
+  if (!content.trim()) {
+    sendJson(res, 400, { error: 'Nội dung file code giao diện không được để trống.' });
+    return;
+  }
+
+  let ext = path.extname(rawName).toLowerCase();
+  if (!['.css', '.html', '.htm', '.json'].includes(ext)) {
+    const trimmed = content.trim();
+    if (/^<!doctype html|^<html/i.test(trimmed)) {
+      ext = '.html';
+    } else if (trimmed.startsWith('{')) {
+      ext = '.json';
+    } else {
+      ext = '.css';
+    }
+  }
+  if (ext === '.htm') ext = '.html';
+  const skinType = ext.slice(1); // 'css' | 'html' | 'json'
+
+  if (skinType === 'json') {
+    try {
+      JSON.parse(content);
+    } catch (jsonErr) {
+      sendJson(res, 400, { error: `File JSON không hợp lệ: ${jsonErr.message}` });
+      return;
+    }
+  }
+
+  ensureUiDirs();
+  const cur = getUiState();
+  let existing = updateId ? cur.skins.find((s) => s.id === updateId) : null;
+
+  const id = existing ? existing.id : `skin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const filename = `${id}.${skinType}`;
+  const fullPath = path.join(SKINS_DIR, filename);
+
+  if (existing && existing.filename !== filename) {
+    try {
+      const oldPath = path.join(SKINS_DIR, existing.filename);
+      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+    } catch {
+      // ignore
+    }
+  }
+
+  const byteSize = Buffer.byteLength(content, 'utf8');
+  try {
+    fs.writeFileSync(fullPath, content, 'utf8');
+  } catch (err) {
+    sendJson(res, 500, { error: `Không thể lưu file giao diện: ${err.message}` });
+    return;
+  }
+
+  const displayName = rawName.endsWith(`.${skinType}`) || (skinType === 'html' && rawName.endsWith('.htm'))
+    ? rawName.slice(0, 100)
+    : `${rawName.slice(0, 90)}.${skinType}`;
+
+  const skinItem = {
+    id,
+    name: displayName,
+    type: skinType,
+    filename,
+    size: byteSize,
+    createdAt: new Date().toISOString(),
+  };
+
+  const nextSkins = existing
+    ? cur.skins.map((s) => (s.id === id ? skinItem : s))
+    : [skinItem, ...cur.skins];
+
+  const next = {
+    ...cur,
+    skins: nextSkins,
+    activeSkinId: activate ? id : cur.activeSkinId,
+  };
+
+  saveUiState(next);
+  sendJson(res, 200, {
+    ...buildUiApiPayload(),
+    savedSkin: skinItem,
+  });
+}
+
+/**
+ * GET /api/ui/skin?id=... -> Xem hoặc tải lại nội dung file code UI đã lưu
+ */
+function handleGetUiSkinContent(urlObj, res) {
+  const id = urlObj.searchParams.get('id') || '';
+  const cur = getUiState();
+  const found = cur.skins.find((s) => s.id === id);
+  if (!found) {
+    sendJson(res, 404, { error: 'Không tìm thấy file giao diện yêu cầu.' });
+    return;
+  }
+  const fullPath = path.join(SKINS_DIR, found.filename);
+  try {
+    const content = fs.readFileSync(fullPath, 'utf8');
+    sendJson(res, 200, { skin: found, content });
+  } catch (err) {
+    sendJson(res, 500, { error: `Không thể đọc file giao diện: ${err.message}` });
+  }
+}
+
+/**
+ * POST /api/ui/activate -> Kích hoạt một bản UI hoặc truyền { skinId: "" } để quay về mặc định
+ */
+async function handlePostUiActivate(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+    return;
+  }
+
+  const targetId = typeof body.skinId === 'string' ? body.skinId.trim() : '';
+  const cur = getUiState();
+  if (targetId && !cur.skins.some((s) => s.id === targetId)) {
+    sendJson(res, 404, { error: 'Không tìm thấy bản giao diện cần kích hoạt.' });
+    return;
+  }
+
+  saveUiState({
+    ...cur,
+    activeSkinId: targetId,
+  });
+
+  sendJson(res, 200, buildUiApiPayload());
+}
+
+/**
+ * DELETE /api/ui/skin?id=... -> Xóa file giao diện khỏi server
+ */
+function handleDeleteUiSkin(urlObj, res) {
+  const id = urlObj.searchParams.get('id') || '';
+  const cur = getUiState();
+  const found = cur.skins.find((s) => s.id === id);
+  if (!found) {
+    sendJson(res, 404, { error: 'Không tìm thấy bản giao diện cần xóa.' });
+    return;
+  }
+
+  try {
+    const fullPath = path.join(SKINS_DIR, found.filename);
+    if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+  } catch {
+    // ignore
+  }
+
+  const next = {
+    ...cur,
+    skins: cur.skins.filter((s) => s.id !== id),
+    activeSkinId: cur.activeSkinId === id ? '' : cur.activeSkinId,
+  };
+
+  saveUiState(next);
+  sendJson(res, 200, buildUiApiPayload());
 }
 
 /**
@@ -1132,7 +1853,65 @@ const server = http.createServer((req, res) => {
   const { pathname } = urlObj;
 
   if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/' || pathname === '/index.html')) {
-    handleServeIndex(req, res);
+    handleServeIndex(req, res, urlObj);
+    return;
+  }
+
+  if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith('/uploads/')) {
+    handleServeUploadedBackground(req, res, pathname);
+    return;
+  }
+
+  if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/api/ui/active.css') {
+    handleServeActiveCss(req, res, urlObj);
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/ui/reset-default') {
+    const cur = getUiState();
+    saveUiState({ ...cur, activeSkinId: '' });
+    res.writeHead(302, { Location: '/' });
+    res.end();
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/ui') {
+    sendJson(res, 200, buildUiApiPayload());
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/ui/config') {
+    handlePostUiConfig(req, res);
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/ui/background') {
+    handlePostUiBackground(req, res);
+    return;
+  }
+
+  if (req.method === 'DELETE' && pathname === '/api/ui/background') {
+    handleDeleteUiBackground(urlObj, res);
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/ui/skin') {
+    handleGetUiSkinContent(urlObj, res);
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/ui/skin') {
+    handlePostUiSkin(req, res);
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/ui/activate') {
+    handlePostUiActivate(req, res);
+    return;
+  }
+
+  if (req.method === 'DELETE' && pathname === '/api/ui/skin') {
+    handleDeleteUiSkin(urlObj, res);
     return;
   }
 

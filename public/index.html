@@ -28,6 +28,12 @@
       --radius-lg: 14px;
       --radius-md: 10px;
       --radius-sm: 8px;
+      --ui-font-size: 15px;
+      --ui-max-width: 760px;
+      --ui-bg-dim: 0;
+      --ui-blur: 10px;
+      --bg-surface-alpha: rgba(22, 27, 37, 0.84);
+      --bg-elevated-alpha: rgba(30, 37, 51, 0.86);
       --safe-bottom: env(safe-area-inset-bottom, 0px);
       --safe-top: env(safe-area-inset-top, 0px);
     }
@@ -47,19 +53,71 @@
       background: var(--bg-app);
       color: var(--text-main);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
-      font-size: 15px;
+      font-size: var(--ui-font-size, 15px);
       line-height: 1.55;
     }
 
+    .custom-bg-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background-position: center;
+      background-size: cover;
+      background-repeat: no-repeat;
+      opacity: 0;
+      transition: opacity 0.22s ease;
+    }
+
+    .custom-bg-dim {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background: rgba(6, 9, 15, var(--ui-bg-dim, 0));
+      opacity: 0;
+      transition: opacity 0.22s ease, background 0.15s ease;
+    }
+
+    body.has-custom-bg .custom-bg-layer,
+    body.has-custom-bg .custom-bg-dim {
+      opacity: 1;
+    }
+
     .app-shell {
+      position: relative;
+      z-index: 1;
       display: flex;
       flex-direction: column;
       width: 100%;
-      max-width: 760px;
+      max-width: var(--ui-max-width, 760px);
       height: 100%;
       height: 100dvh;
       margin: 0 auto;
       background: var(--bg-app);
+    }
+
+    body.has-custom-bg .app-shell {
+      background: transparent;
+    }
+
+    body.has-custom-bg .top-bar,
+    body.has-custom-bg .settings-panel,
+    body.has-custom-bg .assistant-card,
+    body.has-custom-bg .bottom-dock,
+    body.has-custom-bg .empty-icon {
+      background: var(--bg-surface-alpha);
+      backdrop-filter: blur(var(--ui-blur, 10px));
+      -webkit-backdrop-filter: blur(var(--ui-blur, 10px));
+    }
+
+    body.has-custom-bg.no-backdrop-blur .top-bar,
+    body.has-custom-bg.no-backdrop-blur .settings-panel,
+    body.has-custom-bg.no-backdrop-blur .assistant-card,
+    body.has-custom-bg.no-backdrop-blur .bottom-dock,
+    body.has-custom-bg.no-backdrop-blur .empty-icon {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
     }
 
     /* ===== TOP HEADER & COLLAPSIBLE SETTINGS ===== */
@@ -364,7 +422,7 @@
       border: 1px solid rgba(96, 165, 250, 0.22);
       white-space: pre-wrap;
       word-break: break-word;
-      font-size: 15px;
+      font-size: var(--ui-font-size, 15px);
     }
 
     .assistant-card {
@@ -538,7 +596,7 @@
       color: var(--text-main);
       word-break: break-word;
       overflow-wrap: anywhere;
-      font-size: 15px;
+      font-size: var(--ui-font-size, 15px);
       line-height: 1.6;
     }
 
@@ -886,10 +944,435 @@
     .toast.show {
       opacity: 1;
     }
+
+    /* ===== CUSTOM BACKGROUND & UI MODAL ===== */
+    .safe-mode-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 12px;
+      background: rgba(245, 158, 11, 0.18);
+      border-bottom: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+      font-size: 12.5px;
+      z-index: 25;
+    }
+
+    .safe-mode-banner.visible {
+      display: flex;
+    }
+
+    .ui-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(5, 8, 14, 0.42);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .ui-modal-backdrop.open {
+      display: flex;
+    }
+
+    .ui-modal {
+      width: 100%;
+      max-width: 620px;
+      max-height: 85dvh;
+      background: #141924;
+      color: #e4e9f2;
+      border: 1px solid #2a3448;
+      border-radius: 18px 18px 0 0;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.6);
+      padding-bottom: var(--safe-bottom);
+      overflow: hidden;
+    }
+
+    @media (min-width: 640px) {
+      .ui-modal-backdrop {
+        align-items: center;
+        padding: 16px;
+      }
+      .ui-modal {
+        border-radius: 16px;
+        max-height: 84dvh;
+      }
+    }
+
+    .ui-modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-bottom: 1px solid #232c3d;
+      flex-shrink: 0;
+    }
+
+    .ui-modal-title {
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .ui-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      padding: 8px 12px;
+      background: #10141d;
+      border-bottom: 1px solid #232c3d;
+      flex-shrink: 0;
+    }
+
+    .ui-tab-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: #8f9bb3;
+      border-radius: 9px;
+      padding: 7px 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .ui-tab-btn.active {
+      background: #1e2636;
+      color: #f8fafc;
+      border-color: rgba(59, 130, 246, 0.45);
+    }
+
+    .ui-modal-body {
+      padding: 12px 14px 16px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      flex: 1;
+    }
+
+    .ui-pane {
+      display: none;
+    }
+
+    .ui-pane.active {
+      display: block;
+    }
+
+    .ui-section {
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #1f2737;
+    }
+
+    .ui-section:last-child {
+      margin-bottom: 0;
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+
+    .ui-section-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+      gap: 8px;
+    }
+
+    .preset-card {
+      border: 1px solid #2b3548;
+      border-radius: 10px;
+      padding: 8px 6px;
+      text-align: center;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #e2e8f0;
+      cursor: pointer;
+      min-height: 54px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .preset-card.active {
+      border-color: #60a5fa;
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+    }
+
+    .bg-gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .bg-thumb {
+      position: relative;
+      height: 64px;
+      border-radius: 9px;
+      border: 1px solid #2b3548;
+      background-size: cover;
+      background-position: center;
+      cursor: pointer;
+      overflow: hidden;
+    }
+
+    .bg-thumb.active {
+      border-color: #60a5fa;
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.4);
+    }
+
+    .bg-thumb-del {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(15, 23, 42, 0.82);
+      color: #fca5a5;
+      font-size: 11px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .slider-row {
+      margin-bottom: 10px;
+    }
+
+    .slider-row:last-child {
+      margin-bottom: 0;
+    }
+
+    .slider-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+
+    .slider-input {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .upload-dropzone {
+      border: 1.5px dashed #3b4963;
+      background: rgba(30, 38, 54, 0.5);
+      border-radius: 12px;
+      padding: 14px 12px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .upload-dropzone:active,
+    .upload-dropzone:hover {
+      border-color: #60a5fa;
+      background: rgba(59, 130, 246, 0.1);
+    }
+
+    .skin-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .skin-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 10px;
+      border-radius: 10px;
+      background: #1a2130;
+      border: 1px solid #2a3448;
+    }
+
+    .skin-item.active {
+      border-color: rgba(59, 130, 246, 0.65);
+      background: rgba(30, 58, 138, 0.22);
+    }
+
+    .skin-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .skin-name-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 2px;
+    }
+
+    .skin-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: #f1f5f9;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .skin-badge {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 1px 6px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+
+    .skin-badge.css {
+      background: rgba(59, 130, 246, 0.2);
+      color: #93c5fd;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+    }
+
+    .skin-badge.html {
+      background: rgba(168, 85, 247, 0.2);
+      color: #d8b4fe;
+      border: 1px solid rgba(168, 85, 247, 0.4);
+    }
+
+    .skin-badge.json {
+      background: rgba(16, 185, 129, 0.2);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+    }
+
+    .skin-meta {
+      font-size: 11px;
+      color: #8f9bb3;
+    }
+
+    .skin-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .btn-xs {
+      border: 1px solid #2f3b52;
+      background: #222b3d;
+      color: #e2e8f0;
+      border-radius: 7px;
+      padding: 5px 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-xs.primary {
+      background: #2563eb;
+      border-color: #3b82f6;
+      color: #ffffff;
+    }
+
+    .btn-xs.danger {
+      color: #fca5a5;
+      border-color: rgba(220, 38, 38, 0.4);
+    }
+
+    .color-swatches {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .swatch-dot {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .swatch-dot.active {
+      border-color: #ffffff;
+      transform: scale(1.1);
+    }
+
+    .color-picker-native {
+      width: 34px;
+      height: 30px;
+      border: 1px solid #334155;
+      border-radius: 7px;
+      background: transparent;
+      padding: 1px;
+      cursor: pointer;
+    }
+
+    .code-textarea {
+      width: 100%;
+      min-height: 110px;
+      background: #0d1118;
+      color: #e2e8f0;
+      border: 1px solid #2a3448;
+      border-radius: 9px;
+      padding: 9px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.45;
+      resize: vertical;
+      outline: none;
+    }
+
+    .code-textarea:focus {
+      border-color: #3b82f6;
+    }
+
+    .inline-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
   </style>
+  <link rel="stylesheet" id="serverActiveSkinLink" href="/api/ui/active.css" />
+  <style id="dynamicUiStyle"></style>
+  <script>
+    if (/[?&](safe|default)=1\b/.test(window.location.search)) {
+      var l = document.getElementById('serverActiveSkinLink');
+      if (l) l.disabled = true;
+    }
+  </script>
 </head>
 <body>
+  <div class="custom-bg-layer" id="customBgLayer"></div>
+  <div class="custom-bg-dim" id="customBgDim"></div>
+
   <div class="app-shell">
+    <div class="safe-mode-banner" id="safeModeBanner">
+      <span>🛡️ Đang mở ở chế độ Giao diện gốc an toàn</span>
+      <button type="button" class="btn-xs primary" id="disableActiveSkinBannerBtn">Tắt Custom UI đang bật</button>
+    </div>
+
     <!-- Thanh cài đặt trên cùng (thu gọn được) -->
     <header class="top-bar">
       <div class="top-bar-header">
@@ -900,12 +1383,15 @@
               <span class="brand-title">Pocket AGY</span>
               <span class="session-pill" id="sessionBadge">Phiên mới</span>
             </div>
-            <div class="summary-line" id="summaryLine">/root/pocket-agy · plan · Auto</div>
+            <div class="summary-line" id="summaryLine">/root/pocket-agy · auto · Auto</div>
           </div>
         </div>
         <div class="header-actions">
           <button type="button" class="btn btn-new-session" id="newSessionTopBtn" title="Tạo phiên hội thoại mới">
             + Phiên mới
+          </button>
+          <button type="button" class="btn btn-ghost" id="openUiModalBtn" title="Tùy chỉnh Hình nền &amp; Custom UI">
+            🎨
           </button>
           <button type="button" class="btn btn-ghost" id="toggleSettingsBtn" aria-expanded="false">
             ⚙️ <span id="settingsChevron">▾</span>
@@ -950,7 +1436,7 @@
             <select id="modeSelect" class="select-control">
               <option value="plan">plan</option>
               <option value="accept-edits">accept-edits</option>
-              <option value="auto">auto</option>
+              <option value="auto" selected>auto</option>
             </select>
           </div>
           <div>
@@ -966,9 +1452,12 @@
           </div>
         </div>
 
-        <div class="field-group">
+        <div class="field-group settings-grid-2">
+          <button type="button" class="btn" id="openUiFromSettingsBtn" style="width: 100%;">
+            🎨 Hình nền &amp; Custom UI
+          </button>
           <button type="button" class="btn btn-new-session" id="newSessionPanelBtn" style="width: 100%;">
-            🗑️ Xóa phiên &amp; bắt đầu Phiên mới
+            🗑️ Xóa &amp; Phiên mới
           </button>
         </div>
       </div>
@@ -1001,6 +1490,225 @@
         <button type="button" id="sendOrStopBtn" class="action-btn send">Gửi</button>
       </div>
     </footer>
+  </div>
+
+  <!-- Hộp thoại Hình nền & Custom UI lưu trên Server -->
+  <div class="ui-modal-backdrop" id="uiModalBackdrop" aria-hidden="true">
+    <div class="ui-modal" role="dialog" aria-label="Tùy chỉnh Hình nền và Giao diện">
+      <div class="ui-modal-header">
+        <div class="ui-modal-title">🎨 Hình nền &amp; Custom UI (Server)</div>
+        <button type="button" class="btn-xs" id="closeUiModalBtn">Đóng ✕</button>
+      </div>
+
+      <div class="ui-tabs" id="uiTabs">
+        <button type="button" class="ui-tab-btn active" data-tab="bg">🖼️ Hình nền</button>
+        <button type="button" class="ui-tab-btn" data-tab="code">🧩 Upload UI</button>
+        <button type="button" class="ui-tab-btn" data-tab="tweak">🎛️ Màu &amp; Chữ</button>
+      </div>
+
+      <div class="ui-modal-body">
+        <!-- TAB 1: HÌNH NỀN -->
+        <div class="ui-pane active" id="uiPane_bg">
+          <div class="ui-section">
+            <div class="ui-section-title">
+              <span>Chủ đề nền có sẵn</span>
+            </div>
+            <div class="preset-grid" id="bgPresetGrid">
+              <button type="button" class="preset-card" data-mode="none" style="background:#0f131a;">Mặc định</button>
+              <button type="button" class="preset-card" data-mode="preset" data-preset="amoled" style="background:#000000;">AMOLED</button>
+              <button type="button" class="preset-card" data-mode="preset" data-preset="aurora" style="background:linear-gradient(135deg,#091224,#0f3d4c 52%,#1d2559);">Aurora</button>
+              <button type="button" class="preset-card" data-mode="preset" data-preset="cyberpunk" style="background:linear-gradient(135deg,#160728,#461257 52%,#0c3c60);">Cyberpunk</button>
+              <button type="button" class="preset-card" data-mode="preset" data-preset="sunset" style="background:linear-gradient(135deg,#1f1024,#521b41 55%,#7c2d36);">Hoàng hôn</button>
+              <button type="button" class="preset-card" data-mode="preset" data-preset="ocean" style="background:linear-gradient(145deg,#041421,#0a2f4a 55%,#0e4f63);">Đại dương</button>
+              <button type="button" class="preset-card" data-mode="preset" data-preset="forest" style="background:linear-gradient(145deg,#071712,#0f3328 55%,#1b4332);">Rừng đêm</button>
+            </div>
+          </div>
+
+          <div class="ui-section">
+            <div class="ui-section-title">
+              <span>Ảnh / GIF từ máy (lưu trên Server)</span>
+              <button type="button" class="btn-xs primary" id="triggerBgUploadBtn">📤 Tải ảnh lên</button>
+            </div>
+            <input type="file" id="bgFileInput" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden />
+            <div class="inline-row" style="margin-top: 6px;">
+              <input
+                type="url"
+                id="bgUrlInput"
+                class="input-control"
+                placeholder="Hoặc dán link ảnh https://..."
+                style="min-height: 36px; padding: 6px 10px; font-size: 16px;"
+              />
+              <button type="button" class="btn" id="applyBgUrlBtn" style="flex-shrink:0;">Dùng URL</button>
+            </div>
+            <div class="bg-gallery" id="bgGallery"></div>
+          </div>
+
+          <div class="ui-section">
+            <div class="ui-section-title"><span>Độ trong suốt &amp; Kính mờ</span></div>
+            <div class="slider-row">
+              <div class="slider-header">
+                <span>Độ tối lớp phủ nền (Dim)</span>
+                <span id="bgDimVal">42%</span>
+              </div>
+              <input type="range" class="slider-input" id="bgDimSlider" min="0" max="90" value="42" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-header">
+                <span>Độ đặc khung chat (Card Opacity)</span>
+                <span id="cardOpacityVal">84%</span>
+              </div>
+              <input type="range" class="slider-input" id="cardOpacitySlider" min="20" max="100" value="84" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-header">
+                <span>Độ mờ kính (Blur — kéo về 0 cho máy yếu)</span>
+                <span id="bgBlurVal">10px</span>
+              </div>
+              <input type="range" class="slider-input" id="bgBlurSlider" min="0" max="24" value="10" />
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: UPLOAD FILE CODE UI (.CSS / .HTML / .JSON) -->
+        <div class="ui-pane" id="uiPane_code">
+          <div class="ui-section">
+            <div class="upload-dropzone" id="skinUploadZone">
+              <div style="font-size: 22px; margin-bottom: 4px;">📂</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: #f1f5f9;">
+                Chạm để chọn file code UI (.css, .html, .json)
+              </div>
+              <div style="font-size: 11.5px; color: #8f9bb3; margin-top: 3px;">
+                • <b>.css / .json</b>: Đổi giao diện tức thì trên khung gốc<br />
+                • <b>.html</b>: Thay mới 100% UI (luôn có nút ↩ UI Gốc để quay về)
+              </div>
+            </div>
+            <input type="file" id="skinFileInput" accept=".css,.html,.htm,.json,text/css,text/html,application/json" hidden />
+          </div>
+
+          <div class="ui-section">
+            <div class="ui-section-title">
+              <span>🤖 Copy Prompt chuẩn để nhờ AI viết UI</span>
+            </div>
+            <div class="settings-grid-2">
+              <button type="button" class="btn" id="copyCssPromptBtn" style="font-size:12px;">
+                📋 Prompt tạo .CSS
+              </button>
+              <button type="button" class="btn" id="copyHtmlPromptBtn" style="font-size:12px;">
+                📋 Prompt tạo .HTML
+              </button>
+            </div>
+          </div>
+
+          <div class="ui-section">
+            <div class="ui-section-title">
+              <span>Danh sách UI đã lưu trên Server</span>
+              <button type="button" class="btn-xs" id="deactivateSkinBtn">Về UI gốc</button>
+            </div>
+            <div class="skin-list" id="skinList"></div>
+          </div>
+
+          <div class="ui-section">
+            <details id="codeEditorDetails">
+              <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:#93c5fd;margin-bottom:8px;">
+                ✍️ Dán / Chỉnh sửa code UI trực tiếp tại đây
+              </summary>
+              <div class="field-group" style="margin-top:8px;">
+                <input
+                  type="text"
+                  id="skinEditorName"
+                  class="input-control"
+                  placeholder="Tên file (vd: neon-skin.css hoặc sci-fi.html)"
+                  value="ai-theme.css"
+                  style="min-height:36px;padding:6px 10px;font-size:16px;"
+                />
+              </div>
+              <div class="field-group">
+                <textarea
+                  id="skinEditorCode"
+                  class="code-textarea"
+                  placeholder="Dán nội dung code .css, .html hoặc .json do AI tạo vào đây..."
+                  spellcheck="false"
+                ></textarea>
+              </div>
+              <div class="inline-row">
+                <button type="button" class="btn" id="saveCodeAsSkinBtn" style="flex:1;background:var(--accent);border-color:var(--accent);color:#fff;">
+                  💾 Lưu lên Server &amp; Áp dụng
+                </button>
+                <button type="button" class="btn" id="clearSkinEditorBtn">Mới</button>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- TAB 3: MÀU SẮC & CHỮ -->
+        <div class="ui-pane" id="uiPane_tweak">
+          <div class="ui-section">
+            <div class="ui-section-title"><span>Màu nhấn chủ đạo (Accent)</span></div>
+            <div class="color-swatches" id="accentSwatches">
+              <button type="button" class="swatch-dot" data-color="#3b82f6" style="background:#3b82f6;"></button>
+              <button type="button" class="swatch-dot" data-color="#8b5cf6" style="background:#8b5cf6;"></button>
+              <button type="button" class="swatch-dot" data-color="#ec4899" style="background:#ec4899;"></button>
+              <button type="button" class="swatch-dot" data-color="#10b981" style="background:#10b981;"></button>
+              <button type="button" class="swatch-dot" data-color="#f59e0b" style="background:#f59e0b;"></button>
+              <button type="button" class="swatch-dot" data-color="#06b6d4" style="background:#06b6d4;"></button>
+              <button type="button" class="swatch-dot" data-color="#f43f5e" style="background:#f43f5e;"></button>
+              <input type="color" id="accentColorPicker" class="color-picker-native" value="#3b82f6" title="Chọn màu bất kỳ" />
+            </div>
+          </div>
+
+          <div class="ui-section">
+            <div class="ui-section-title"><span>Màu bong bóng tin nhắn của bạn</span></div>
+            <div class="color-swatches" id="bubbleSwatches">
+              <button type="button" class="swatch-dot" data-color="#1d3557" style="background:#1d3557;"></button>
+              <button type="button" class="swatch-dot" data-color="#312e81" style="background:#312e81;"></button>
+              <button type="button" class="swatch-dot" data-color="#4c1d95" style="background:#4c1d95;"></button>
+              <button type="button" class="swatch-dot" data-color="#134e4a" style="background:#134e4a;"></button>
+              <button type="button" class="swatch-dot" data-color="#701a75" style="background:#701a75;"></button>
+              <button type="button" class="swatch-dot" data-color="#27272a" style="background:#27272a;"></button>
+              <input type="color" id="bubbleColorPicker" class="color-picker-native" value="#1d3557" title="Chọn màu bong bóng" />
+            </div>
+          </div>
+
+          <div class="ui-section">
+            <div class="slider-row">
+              <div class="slider-header">
+                <span>Cỡ chữ nội dung</span>
+                <span id="fontSizeVal">15px</span>
+              </div>
+              <input type="range" class="slider-input" id="fontSizeSlider" min="13" max="19" value="15" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-header">
+                <span>Độ bo góc khung (Border Radius)</span>
+                <span id="radiusVal">14px</span>
+              </div>
+              <input type="range" class="slider-input" id="radiusSlider" min="0" max="24" value="14" />
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#cbd5e1;margin-top:10px;cursor:pointer;">
+              <input type="checkbox" id="fullWidthToggle" style="width:17px;height:17px;accent-color:var(--accent);" />
+              Mở rộng khung chat toàn màn hình (bỏ giới hạn 760px)
+            </label>
+          </div>
+
+          <div class="ui-section">
+            <div class="ui-section-title"><span>Đoạn CSS ghi đè nhanh</span></div>
+            <textarea
+              id="inlineCssInput"
+              class="code-textarea"
+              placeholder="Ví dụ: .assistant-card { border-color: rgba(139,92,246,0.4); }"
+              style="min-height: 78px;"
+              spellcheck="false"
+            ></textarea>
+          </div>
+
+          <div class="ui-section">
+            <button type="button" class="btn" id="resetAllUiBtn" style="width:100%;border-color:rgba(220,38,38,0.45);color:#fca5a5;">
+              🔄 Khôi phục toàn bộ Hình nền &amp; Giao diện mặc định
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -2239,6 +2947,794 @@
 
       // Cập nhật ngầm danh sách model từ RAM cache của server mà không chặn hiển thị
       loadModels(false);
+
+      // =========================================================================
+      // HỆ THỐNG CUSTOM BACKGROUND & UPLOAD UI (LƯU TRÊN SERVER)
+      // =========================================================================
+      const isSafeOrDefaultUrl = /[?&](safe|default)=1\b/.test(window.location.search);
+
+      const BG_PRESET_CSS = {
+        amoled: '#000000',
+        aurora: 'radial-gradient(circle at 20% 18%, #134e5e 0%, transparent 52%), radial-gradient(circle at 82% 15%, #2b2d6e 0%, transparent 50%), linear-gradient(160deg, #070c18 0%, #0b192c 55%, #090d16 100%)',
+        cyberpunk: 'radial-gradient(circle at 15% 20%, rgba(217, 70, 239, 0.38) 0%, transparent 45%), radial-gradient(circle at 85% 78%, rgba(6, 182, 212, 0.35) 0%, transparent 48%), linear-gradient(145deg, #10051d 0%, #1c0b2e 50%, #07192b 100%)',
+        sunset: 'radial-gradient(circle at 75% 20%, rgba(244, 63, 94, 0.34) 0%, transparent 48%), linear-gradient(160deg, #180c1e 0%, #3a1633 52%, #1f1424 100%)',
+        ocean: 'radial-gradient(circle at 25% 25%, rgba(14, 165, 233, 0.28) 0%, transparent 50%), linear-gradient(165deg, #03101c 0%, #082840 52%, #051824 100%)',
+        forest: 'radial-gradient(circle at 75% 22%, rgba(16, 185, 129, 0.25) 0%, transparent 48%), linear-gradient(160deg, #05120e 0%, #0d2b22 52%, #071712 100%)',
+      };
+
+      const uiEls = {
+        bgLayer: document.getElementById('customBgLayer'),
+        bgDim: document.getElementById('customBgDim'),
+        serverLink: document.getElementById('serverActiveSkinLink'),
+        dynamicStyle: document.getElementById('dynamicUiStyle'),
+        safeBanner: document.getElementById('safeModeBanner'),
+        disableBannerBtn: document.getElementById('disableActiveSkinBannerBtn'),
+        openTopBtn: document.getElementById('openUiModalBtn'),
+        openSettingsBtn: document.getElementById('openUiFromSettingsBtn'),
+        backdrop: document.getElementById('uiModalBackdrop'),
+        closeBtn: document.getElementById('closeUiModalBtn'),
+        tabs: document.getElementById('uiTabs'),
+        presetGrid: document.getElementById('bgPresetGrid'),
+        triggerBgUploadBtn: document.getElementById('triggerBgUploadBtn'),
+        bgFileInput: document.getElementById('bgFileInput'),
+        bgUrlInput: document.getElementById('bgUrlInput'),
+        applyBgUrlBtn: document.getElementById('applyBgUrlBtn'),
+        bgGallery: document.getElementById('bgGallery'),
+        bgDimSlider: document.getElementById('bgDimSlider'),
+        bgDimVal: document.getElementById('bgDimVal'),
+        cardOpacitySlider: document.getElementById('cardOpacitySlider'),
+        cardOpacityVal: document.getElementById('cardOpacityVal'),
+        bgBlurSlider: document.getElementById('bgBlurSlider'),
+        bgBlurVal: document.getElementById('bgBlurVal'),
+        skinUploadZone: document.getElementById('skinUploadZone'),
+        skinFileInput: document.getElementById('skinFileInput'),
+        copyCssPromptBtn: document.getElementById('copyCssPromptBtn'),
+        copyHtmlPromptBtn: document.getElementById('copyHtmlPromptBtn'),
+        deactivateSkinBtn: document.getElementById('deactivateSkinBtn'),
+        skinList: document.getElementById('skinList'),
+        codeEditorDetails: document.getElementById('codeEditorDetails'),
+        skinEditorName: document.getElementById('skinEditorName'),
+        skinEditorCode: document.getElementById('skinEditorCode'),
+        saveCodeAsSkinBtn: document.getElementById('saveCodeAsSkinBtn'),
+        clearSkinEditorBtn: document.getElementById('clearSkinEditorBtn'),
+        accentSwatches: document.getElementById('accentSwatches'),
+        accentColorPicker: document.getElementById('accentColorPicker'),
+        bubbleSwatches: document.getElementById('bubbleSwatches'),
+        bubbleColorPicker: document.getElementById('bubbleColorPicker'),
+        fontSizeSlider: document.getElementById('fontSizeSlider'),
+        fontSizeVal: document.getElementById('fontSizeVal'),
+        radiusSlider: document.getElementById('radiusSlider'),
+        radiusVal: document.getElementById('radiusVal'),
+        fullWidthToggle: document.getElementById('fullWidthToggle'),
+        inlineCssInput: document.getElementById('inlineCssInput'),
+        resetAllUiBtn: document.getElementById('resetAllUiBtn'),
+      };
+
+      let uiState = {
+        activeSkinId: '',
+        activeSkinType: '',
+        activeSkinName: '',
+        activeSkinCss: '',
+        background: { mode: 'none', preset: 'aurora', imageUrl: '', dim: 42, cardOpacity: 84, blur: 10 },
+        themeVars: { accent: '#3b82f6', userBubble: '#1d3557', fontSize: 15, radius: 14, fullWidth: false },
+        inlineCss: '',
+        skins: [],
+        backgrounds: [],
+      };
+      let editingSkinId = '';
+      let saveConfigTimer = null;
+
+      async function copyTextReliable(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try {
+            await navigator.clipboard.writeText(text);
+            return true;
+          } catch {
+            // fallback bên dưới
+          }
+        }
+        const temp = document.createElement('textarea');
+        temp.value = text;
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        let ok = false;
+        try {
+          ok = document.execCommand('copy');
+        } catch {
+          ok = false;
+        }
+        document.body.removeChild(temp);
+        return ok;
+      }
+
+      function formatBytes(bytes) {
+        const n = Number(bytes) || 0;
+        if (n < 1024) return n + ' B';
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+        return (n / (1024 * 1024)).toFixed(2) + ' MB';
+      }
+
+      function darkenHex(hex, amount = 0.14) {
+        if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return hex;
+        const num = parseInt(hex.slice(1), 16);
+        const r = Math.max(0, Math.round(((num >> 16) & 255) * (1 - amount)));
+        const g = Math.max(0, Math.round(((num >> 8) & 255) * (1 - amount)));
+        const b = Math.max(0, Math.round((num & 255) * (1 - amount)));
+        return '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('');
+      }
+
+      function applyUiToDom() {
+        const root = document.documentElement;
+        const tv = uiState.themeVars || {};
+        const bg = uiState.background || {};
+
+        const accent = tv.accent || '#3b82f6';
+        const bubble = tv.userBubble || '#1d3557';
+        const fontSize = Number(tv.fontSize) || 15;
+        const radius = Number.isFinite(Number(tv.radius)) ? Number(tv.radius) : 14;
+
+        root.style.setProperty('--accent', accent);
+        root.style.setProperty('--accent-hover', darkenHex(accent, 0.15));
+        root.style.setProperty('--bg-user', bubble);
+        root.style.setProperty('--ui-font-size', fontSize + 'px');
+        root.style.setProperty('--radius-lg', radius + 'px');
+        root.style.setProperty('--radius-md', Math.max(0, Math.round(radius * 0.72)) + 'px');
+        root.style.setProperty('--radius-sm', Math.max(0, Math.round(radius * 0.56)) + 'px');
+        root.style.setProperty('--ui-max-width', tv.fullWidth ? '100%' : '760px');
+
+        const opacityRatio = Math.min(1, Math.max(0.2, (Number(bg.cardOpacity) || 84) / 100));
+        const dimRatio = Math.min(0.92, Math.max(0, (Number(bg.dim) ?? 42) / 100));
+        const blurPx = Math.max(0, Number(bg.blur) ?? 10);
+
+        root.style.setProperty('--bg-surface-alpha', `rgba(22, 27, 37, ${opacityRatio.toFixed(2)})`);
+        root.style.setProperty('--ui-bg-dim', dimRatio.toFixed(2));
+        root.style.setProperty('--ui-blur', blurPx + 'px');
+        document.body.classList.toggle('no-backdrop-blur', blurPx === 0);
+
+        let hasBg = false;
+        if (bg.mode === 'preset' && BG_PRESET_CSS[bg.preset]) {
+          uiEls.bgLayer.style.backgroundImage = bg.preset === 'amoled' ? 'none' : BG_PRESET_CSS[bg.preset];
+          uiEls.bgLayer.style.backgroundColor = bg.preset === 'amoled' ? '#000000' : '#090d16';
+          hasBg = true;
+        } else if ((bg.mode === 'image' || bg.mode === 'url') && bg.imageUrl) {
+          const safeUrl = String(bg.imageUrl).replace(/"/g, '%22');
+          uiEls.bgLayer.style.backgroundColor = '#090d16';
+          uiEls.bgLayer.style.backgroundImage = `url("${safeUrl}")`;
+          hasBg = true;
+        } else {
+          uiEls.bgLayer.style.backgroundImage = 'none';
+          hasBg = false;
+        }
+        document.body.classList.toggle('has-custom-bg', hasBg);
+
+        if (!isSafeOrDefaultUrl) {
+          const combinedCss = [uiState.activeSkinCss || '', uiState.inlineCss || ''].filter(Boolean).join('\n\n');
+          uiEls.dynamicStyle.textContent = combinedCss;
+          if (uiEls.serverLink) {
+            uiEls.serverLink.disabled = true;
+          }
+        } else if (uiEls.serverLink) {
+          uiEls.serverLink.disabled = true;
+          uiEls.dynamicStyle.textContent = '';
+        }
+
+        const showSafeBanner = Boolean(isSafeOrDefaultUrl && uiState.activeSkinId);
+        uiEls.safeBanner.classList.toggle('visible', showSafeBanner);
+      }
+
+      function syncUiControlsFromState() {
+        const bg = uiState.background || {};
+        const tv = uiState.themeVars || {};
+
+        uiEls.presetGrid.querySelectorAll('.preset-card').forEach((card) => {
+          const m = card.dataset.mode;
+          const p = card.dataset.preset || '';
+          const active = m === 'none'
+            ? bg.mode === 'none'
+            : bg.mode === 'preset' && bg.preset === p;
+          card.classList.toggle('active', active);
+        });
+
+        uiEls.bgUrlInput.value = bg.mode === 'url' ? (bg.imageUrl || '') : '';
+        uiEls.bgDimSlider.value = String(bg.dim ?? 42);
+        uiEls.bgDimVal.textContent = `${bg.dim ?? 42}%`;
+        uiEls.cardOpacitySlider.value = String(bg.cardOpacity ?? 84);
+        uiEls.cardOpacityVal.textContent = `${bg.cardOpacity ?? 84}%`;
+        uiEls.bgBlurSlider.value = String(bg.blur ?? 10);
+        uiEls.bgBlurVal.textContent = `${bg.blur ?? 10}px`;
+
+        uiEls.accentColorPicker.value = tv.accent || '#3b82f6';
+        uiEls.accentSwatches.querySelectorAll('.swatch-dot').forEach((dot) => {
+          dot.classList.toggle('active', dot.dataset.color === (tv.accent || '').toLowerCase());
+        });
+
+        uiEls.bubbleColorPicker.value = tv.userBubble || '#1d3557';
+        uiEls.bubbleSwatches.querySelectorAll('.swatch-dot').forEach((dot) => {
+          dot.classList.toggle('active', dot.dataset.color === (tv.userBubble || '').toLowerCase());
+        });
+
+        uiEls.fontSizeSlider.value = String(tv.fontSize || 15);
+        uiEls.fontSizeVal.textContent = `${tv.fontSize || 15}px`;
+        uiEls.radiusSlider.value = String(tv.radius ?? 14);
+        uiEls.radiusVal.textContent = `${tv.radius ?? 14}px`;
+        uiEls.fullWidthToggle.checked = Boolean(tv.fullWidth);
+        if (document.activeElement !== uiEls.inlineCssInput) {
+          uiEls.inlineCssInput.value = uiState.inlineCss || '';
+        }
+
+        renderBgGallery();
+        renderSkinsList();
+      }
+
+      function renderBgGallery() {
+        uiEls.bgGallery.innerHTML = '';
+        const list = Array.isArray(uiState.backgrounds) ? uiState.backgrounds : [];
+        if (list.length === 0) return;
+
+        list.forEach((item) => {
+          const thumb = document.createElement('div');
+          const isActive = uiState.background.mode === 'image' && uiState.background.imageUrl === item.url;
+          thumb.className = 'bg-thumb' + (isActive ? ' active' : '');
+          thumb.style.backgroundImage = `url("${item.url}")`;
+          thumb.title = `${item.name} (${formatBytes(item.size)})`;
+
+          thumb.addEventListener('click', () => {
+            uiState.background.mode = 'image';
+            uiState.background.imageUrl = item.url;
+            applyUiToDom();
+            syncUiControlsFromState();
+            scheduleSaveUiConfig();
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'bg-thumb-del';
+          delBtn.textContent = '✕';
+          delBtn.title = 'Xóa ảnh này khỏi server';
+          delBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            try {
+              const res = await fetch(`/api/ui/background?id=${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+              const data = await res.json();
+              if (res.ok) {
+                uiState = { ...uiState, ...data };
+                applyUiToDom();
+                syncUiControlsFromState();
+                showToast('Đã xóa ảnh nền');
+              }
+            } catch {
+              showToast('Lỗi khi xóa ảnh nền');
+            }
+          });
+
+          thumb.appendChild(delBtn);
+          uiEls.bgGallery.appendChild(thumb);
+        });
+      }
+
+      function renderSkinsList() {
+        uiEls.skinList.innerHTML = '';
+        const list = Array.isArray(uiState.skins) ? uiState.skins : [];
+        uiEls.deactivateSkinBtn.style.display = uiState.activeSkinId ? 'inline-block' : 'none';
+
+        if (list.length === 0) {
+          const empty = document.createElement('div');
+          empty.style.cssText = 'font-size:12.5px;color:#8f9bb3;text-align:center;padding:10px 6px;';
+          empty.textContent = 'Chưa có file UI nào. Hãy chọn file .css / .html do AI tạo để tải lên!';
+          uiEls.skinList.appendChild(empty);
+          return;
+        }
+
+        list.forEach((skin) => {
+          const isActive = uiState.activeSkinId === skin.id;
+          const row = document.createElement('div');
+          row.className = 'skin-item' + (isActive ? ' active' : '');
+
+          const info = document.createElement('div');
+          info.className = 'skin-info';
+
+          const nameRow = document.createElement('div');
+          nameRow.className = 'skin-name-row';
+
+          const badge = document.createElement('span');
+          badge.className = 'skin-badge ' + skin.type;
+          badge.textContent = skin.type;
+
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'skin-name';
+          nameSpan.textContent = skin.name;
+
+          nameRow.appendChild(badge);
+          nameRow.appendChild(nameSpan);
+
+          const meta = document.createElement('div');
+          meta.className = 'skin-meta';
+          meta.textContent = `${formatBytes(skin.size)}${isActive ? ' · Đang kích hoạt' : ''}`;
+
+          info.appendChild(nameRow);
+          info.appendChild(meta);
+
+          const actions = document.createElement('div');
+          actions.className = 'skin-actions';
+
+          const toggleBtn = document.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.className = 'btn-xs' + (isActive ? '' : ' primary');
+          toggleBtn.textContent = isActive ? (skin.type === 'html' ? 'Mở UI' : 'Tắt') : 'Dùng';
+          toggleBtn.addEventListener('click', () => {
+            if (isActive && skin.type === 'html' && isSafeOrDefaultUrl) {
+              window.location.href = '/';
+              return;
+            }
+            activateSkinOnServer(isActive ? '' : skin.id, skin.type);
+          });
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'btn-xs';
+          editBtn.textContent = '✏️';
+          editBtn.title = 'Xem / sửa mã nguồn';
+          editBtn.addEventListener('click', async () => {
+            try {
+              const res = await fetch(`/api/ui/skin?id=${encodeURIComponent(skin.id)}`);
+              const data = await res.json();
+              if (res.ok && data.skin) {
+                editingSkinId = data.skin.id;
+                uiEls.skinEditorName.value = data.skin.name;
+                uiEls.skinEditorCode.value = data.content || '';
+                uiEls.codeEditorDetails.open = true;
+                uiEls.skinEditorCode.focus();
+                showToast('Đã nạp code vào khung chỉnh sửa bên dưới');
+              }
+            } catch {
+              showToast('Không thể đọc nội dung file UI');
+            }
+          });
+
+          const dlBtn = document.createElement('button');
+          dlBtn.type = 'button';
+          dlBtn.className = 'btn-xs';
+          dlBtn.textContent = '⬇️';
+          dlBtn.title = 'Tải file về máy';
+          dlBtn.addEventListener('click', async () => {
+            try {
+              const res = await fetch(`/api/ui/skin?id=${encodeURIComponent(skin.id)}`);
+              const data = await res.json();
+              if (!res.ok) return;
+              const blob = new Blob([data.content || ''], { type: 'text/plain;charset=utf-8' });
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = skin.name;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+            } catch {
+              showToast('Lỗi khi tải file');
+            }
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn-xs danger';
+          delBtn.textContent = '✕';
+          delBtn.title = 'Xóa khỏi server';
+          delBtn.addEventListener('click', async () => {
+            try {
+              const res = await fetch(`/api/ui/skin?id=${encodeURIComponent(skin.id)}`, { method: 'DELETE' });
+              const data = await res.json();
+              if (res.ok) {
+                if (editingSkinId === skin.id) editingSkinId = '';
+                uiState = { ...uiState, ...data };
+                applyUiToDom();
+                syncUiControlsFromState();
+                showToast('Đã xóa file giao diện');
+              }
+            } catch {
+              showToast('Lỗi khi xóa file giao diện');
+            }
+          });
+
+          actions.appendChild(toggleBtn);
+          actions.appendChild(editBtn);
+          actions.appendChild(dlBtn);
+          actions.appendChild(delBtn);
+
+          row.appendChild(info);
+          row.appendChild(actions);
+          uiEls.skinList.appendChild(row);
+        });
+      }
+
+      function scheduleSaveUiConfig() {
+        clearTimeout(saveConfigTimer);
+        saveConfigTimer = setTimeout(async () => {
+          try {
+            const res = await fetch('/api/ui/config', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                background: uiState.background,
+                themeVars: uiState.themeVars,
+                inlineCss: uiState.inlineCss,
+              }),
+            });
+            if (res.ok) {
+              const data = await res.json();
+              uiState = { ...uiState, ...data };
+            }
+          } catch {
+            // ignore transient network error
+          }
+        }, 280);
+      }
+
+      async function activateSkinOnServer(skinId, skinTypeHint = '') {
+        try {
+          const res = await fetch('/api/ui/activate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ skinId }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.error || 'Không thể kích hoạt giao diện');
+            return;
+          }
+          uiState = { ...uiState, ...data };
+
+          if (skinId && (skinTypeHint === 'html' || data.activeSkinType === 'html')) {
+            showToast('Đang chuyển sang giao diện HTML mới...');
+            setTimeout(() => {
+              window.location.href = '/';
+            }, 250);
+            return;
+          }
+
+          if (!skinId && isSafeOrDefaultUrl) {
+            window.history.replaceState({}, '', '/');
+          }
+
+          applyUiToDom();
+          syncUiControlsFromState();
+          showToast(skinId ? `Đã bật: ${data.activeSkinName}` : 'Đã quay về giao diện gốc');
+        } catch {
+          showToast('Lỗi kết nối khi đổi giao diện');
+        }
+      }
+
+      async function uploadSkinCode({ name, content, id = '' }) {
+        try {
+          const res = await fetch('/api/ui/skin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, content, id, activate: true }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.error || 'Lỗi lưu file giao diện');
+            return;
+          }
+          uiState = { ...uiState, ...data };
+          const saved = data.savedSkin;
+
+          if (saved && saved.type === 'html') {
+            showToast(`Đã lưu ${saved.name}! Đang mở giao diện mới...`);
+            setTimeout(() => {
+              window.location.href = '/';
+            }, 350);
+            return;
+          }
+
+          applyUiToDom();
+          syncUiControlsFromState();
+          showToast(`Đã áp dụng giao diện: ${saved ? saved.name : name}`);
+        } catch {
+          showToast('Không thể tải file UI lên server');
+        }
+      }
+
+      async function loadUiStateFromServer() {
+        try {
+          const res = await fetch('/api/ui');
+          if (!res.ok) return;
+          const data = await res.json();
+          uiState = { ...uiState, ...data };
+          applyUiToDom();
+          syncUiControlsFromState();
+        } catch {
+          // ignore
+        }
+      }
+
+      function setUiModalOpen(open) {
+        uiEls.backdrop.classList.toggle('open', open);
+        uiEls.backdrop.setAttribute('aria-hidden', String(!open));
+        if (open) {
+          toggleSettings(false);
+          syncUiControlsFromState();
+        }
+      }
+
+      // Gắn sự kiện mở / đóng Modal UI
+      uiEls.openTopBtn.addEventListener('click', () => setUiModalOpen(true));
+      uiEls.openSettingsBtn.addEventListener('click', () => setUiModalOpen(true));
+      uiEls.closeBtn.addEventListener('click', () => setUiModalOpen(false));
+      uiEls.backdrop.addEventListener('click', (e) => {
+        if (e.target === uiEls.backdrop) setUiModalOpen(false);
+      });
+
+      uiEls.disableBannerBtn.addEventListener('click', async () => {
+        await fetch('/api/ui/activate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ skinId: '' }),
+        }).catch(() => {});
+        window.location.href = '/';
+      });
+
+      // Chuyển tab trong Modal
+      uiEls.tabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('.ui-tab-btn');
+        if (!btn) return;
+        const tab = btn.dataset.tab;
+        uiEls.tabs.querySelectorAll('.ui-tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        ['bg', 'code', 'tweak'].forEach((k) => {
+          const pane = document.getElementById('uiPane_' + k);
+          if (pane) pane.classList.toggle('active', k === tab);
+        });
+      });
+
+      // Chọn nền có sẵn
+      uiEls.presetGrid.addEventListener('click', (e) => {
+        const card = e.target.closest('.preset-card');
+        if (!card) return;
+        const mode = card.dataset.mode;
+        if (mode === 'none') {
+          uiState.background.mode = 'none';
+        } else {
+          uiState.background.mode = 'preset';
+          uiState.background.preset = card.dataset.preset || 'aurora';
+        }
+        applyUiToDom();
+        syncUiControlsFromState();
+        scheduleSaveUiConfig();
+      });
+
+      // Upload ảnh nền lên server
+      uiEls.triggerBgUploadBtn.addEventListener('click', () => uiEls.bgFileInput.click());
+      uiEls.bgFileInput.addEventListener('change', async () => {
+        const file = uiEls.bgFileInput.files && uiEls.bgFileInput.files[0];
+        uiEls.bgFileInput.value = '';
+        if (!file) return;
+        showToast('Đang tải ảnh nền lên server...');
+        try {
+          const res = await fetch('/api/ui/background', {
+            method: 'POST',
+            headers: {
+              'Content-Type': file.type || 'image/jpeg',
+              'X-Filename': encodeURIComponent(file.name || 'wallpaper.jpg'),
+            },
+            body: file,
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.error || 'Tải ảnh thất bại');
+            return;
+          }
+          uiState = { ...uiState, ...data };
+          applyUiToDom();
+          syncUiControlsFromState();
+          showToast('Đã đặt ảnh nền mới!');
+        } catch {
+          showToast('Lỗi kết nối khi tải ảnh lên server');
+        }
+      });
+
+      // Dùng link ảnh URL
+      uiEls.applyBgUrlBtn.addEventListener('click', () => {
+        const url = uiEls.bgUrlInput.value.trim();
+        if (!url) {
+          showToast('Hãy dán đường dẫn ảnh (https://...)');
+          return;
+        }
+        uiState.background.mode = 'url';
+        uiState.background.imageUrl = url;
+        applyUiToDom();
+        syncUiControlsFromState();
+        scheduleSaveUiConfig();
+        showToast('Đã áp dụng ảnh nền từ URL');
+      });
+
+      // Sliders độ tối, độ đặc, độ mờ kính
+      uiEls.bgDimSlider.addEventListener('input', () => {
+        uiState.background.dim = Number(uiEls.bgDimSlider.value);
+        uiEls.bgDimVal.textContent = `${uiState.background.dim}%`;
+        applyUiToDom();
+        scheduleSaveUiConfig();
+      });
+
+      uiEls.cardOpacitySlider.addEventListener('input', () => {
+        uiState.background.cardOpacity = Number(uiEls.cardOpacitySlider.value);
+        uiEls.cardOpacityVal.textContent = `${uiState.background.cardOpacity}%`;
+        applyUiToDom();
+        scheduleSaveUiConfig();
+      });
+
+      uiEls.bgBlurSlider.addEventListener('input', () => {
+        uiState.background.blur = Number(uiEls.bgBlurSlider.value);
+        uiEls.bgBlurVal.textContent = `${uiState.background.blur}px`;
+        applyUiToDom();
+        scheduleSaveUiConfig();
+      });
+
+      // Upload file code UI (.css, .html, .json)
+      uiEls.skinUploadZone.addEventListener('click', () => uiEls.skinFileInput.click());
+      uiEls.skinFileInput.addEventListener('change', async () => {
+        const file = uiEls.skinFileInput.files && uiEls.skinFileInput.files[0];
+        uiEls.skinFileInput.value = '';
+        if (!file) return;
+        try {
+          const content = await file.text();
+          editingSkinId = '';
+          await uploadSkinCode({ name: file.name, content });
+        } catch {
+          showToast('Không thể đọc file vừa chọn');
+        }
+      });
+
+      uiEls.deactivateSkinBtn.addEventListener('click', () => activateSkinOnServer(''));
+
+      uiEls.saveCodeAsSkinBtn.addEventListener('click', async () => {
+        const name = uiEls.skinEditorName.value.trim() || 'custom-ui.css';
+        const content = uiEls.skinEditorCode.value;
+        if (!content.trim()) {
+          showToast('Hãy dán nội dung code trước khi lưu');
+          return;
+        }
+        await uploadSkinCode({ name, content, id: editingSkinId });
+      });
+
+      uiEls.clearSkinEditorBtn.addEventListener('click', () => {
+        editingSkinId = '';
+        uiEls.skinEditorName.value = 'new-theme.css';
+        uiEls.skinEditorCode.value = '';
+        showToast('Đã tạo khung soạn mới');
+      });
+
+      // Hai nút Copy Prompt mẫu chuẩn cho AI
+      const AI_CSS_PROMPT = `Hãy viết cho tôi 1 file giao diện .css hoàn chỉnh cho ứng dụng web mobile "Pocket AGY".
+Chỉ xuất ra nội dung CSS hợp lệ để tôi lưu thành file .css và upload lên ứng dụng.
+
+Các biến :root và class có sẵn của Pocket AGY để bạn tùy biến:
+- Biến gốc (:root):
+  --bg-app, --bg-surface, --bg-elevated, --bg-input, --bg-user, --bg-code,
+  --border, --border-subtle, --text-main, --text-muted, --text-dim,
+  --accent, --accent-hover, --danger, --success, --warning,
+  --radius-lg, --radius-md, --radius-sm
+- Cấu trúc class chính:
+  body, .app-shell (khung chính), .top-bar (thanh đầu trang), .brand-title, .session-pill,
+  .chat-viewport (vùng cuộn tin nhắn), .msg-item.user, .user-bubble (bong bóng chat người dùng),
+  .msg-item.assistant, .assistant-card (khung phản hồi AI), details.agent-logs (nhật ký công cụ),
+  .md-body, .code-block-wrap, .live-status-bar (thanh đếm giây trạng thái),
+  .bottom-dock (thanh nhập dưới đáy), .quick-bar, .quick-pill, .prompt-input,
+  .action-btn.send, .action-btn.stop
+
+Yêu cầu thiết kế:
+- Tối ưu hiển thị đẹp, dễ đọc chữ trên màn hình dọc điện thoại.
+- Phong cách tôi muốn: [MÔ TẢ PHONG CÁCH CỦA BẠN Ở ĐÂY, ví dụ: Cyberpunk kính mờ neon tím xanh / Anime tối giản / Terminal Hacker xanh lá...]`;
+
+      const AI_HTML_PROMPT = `Hãy viết cho tôi 1 file .html độc lập duy nhất (gồm cả HTML, CSS, JS nội tuyến) làm giao diện mobile hoàn chỉnh cho ứng dụng "Pocket AGY".
+Bạn được tự do sáng tạo 100% bố cục và thiết kế mới, miễn là kết nối đúng các API sẵn có sau trên cùng domain:
+
+1. Thư viện Markdown có sẵn cục bộ: <script src="/marked.min.js"><\/script>
+2. GET /api/models(?refresh=1) -> trả về { models: [{ id: "Auto", label: "..." }, ...] }
+3. POST /api/chat -> gửi JSON { prompt, cwd, model, mode, effort, sessionId }
+   - mode hợp lệ: "plan" | "accept-edits" | "auto"
+   - effort hợp lệ: "Default" | "low" | "medium" | "high" | "xhigh" | "max"
+   - Phản hồi là luồng text/event-stream (SSE), mỗi khung cách nhau bởi "\\n\\n", dòng bắt đầu bằng "data: <JSON>":
+     + { type: "status", phase: "init"|"thinking", reusedWorker: boolean, sessionId: "..." }
+     + { type: "agy", data: <sự kiện từ agy CLI> }:
+       * data.conversation_id -> lưu lại làm sessionId cho lượt tiếp theo
+       * data.event === "step_update" với data.step_update:
+         - step_type === "agent_response" -> nối chuỗi data.step_update.text_delta để stream câu trả lời Markdown
+         - step_type === "tool" -> hiển thị công cụ đang chạy (tool_name, state: ACTIVE/DONE/ERROR)
+         - thought_delta / thinking_delta -> suy luận nội bộ
+       * data.event === "result" -> kết quả cuối (data.result.response, data.result.error)
+     + { type: "done", stoppedByUser: boolean, code: 0 }
+4. POST /api/stop -> dừng lượt đang chạy
+5. POST /api/reset -> xóa worker nền khi tạo phiên mới
+6. Có một nút nhỏ gọi POST /api/ui/activate với body {"skinId":""} rồi chuyển về "/" nếu người dùng muốn quay lại giao diện gốc (hoặc mở "/?default=1").
+
+Phong cách giao diện tôi muốn: [MÔ TẢ Ý TƯỞNG GIAO DIỆN MỚI CỦA BẠN Ở ĐÂY]`;
+
+      uiEls.copyCssPromptBtn.addEventListener('click', async () => {
+        const ok = await copyTextReliable(AI_CSS_PROMPT);
+        showToast(ok ? 'Đã chép Prompt tạo file .CSS!' : 'Không thể chép tự động');
+      });
+
+      uiEls.copyHtmlPromptBtn.addEventListener('click', async () => {
+        const ok = await copyTextReliable(AI_HTML_PROMPT);
+        showToast(ok ? 'Đã chép Prompt tạo Full UI .HTML!' : 'Không thể chép tự động');
+      });
+
+      // Tinh chỉnh Màu & Chữ
+      uiEls.accentSwatches.addEventListener('click', (e) => {
+        const dot = e.target.closest('.swatch-dot');
+        if (!dot) return;
+        uiState.themeVars.accent = dot.dataset.color;
+        applyUiToDom();
+        syncUiControlsFromState();
+        scheduleSaveUiConfig();
+      });
+
+      uiEls.accentColorPicker.addEventListener('input', () => {
+        uiState.themeVars.accent = uiEls.accentColorPicker.value;
+        applyUiToDom();
+        scheduleSaveUiConfig();
+      });
+
+      uiEls.bubbleSwatches.addEventListener('click', (e) => {
+        const dot = e.target.closest('.swatch-dot');
+        if (!dot) return;
+        uiState.themeVars.userBubble = dot.dataset.color;
+        applyUiToDom();
+        syncUiControlsFromState();
+        scheduleSaveUiConfig();
+      });
+
+      uiEls.bubbleColorPicker.addEventListener('input', () => {
+        uiState.themeVars.userBubble = uiEls.bubbleColorPicker.value;
+        applyUiToDom();
+        scheduleSaveUiConfig();
+      });
+
+      uiEls.fontSizeSlider.addEventListener('input', () => {
+        uiState.themeVars.fontSize = Number(uiEls.fontSizeSlider.value);
+        uiEls.fontSizeVal.textContent = `${uiState.themeVars.fontSize}px`;
+        applyUiToDom();
+        scheduleSaveUiConfig();
+      });
+
+      uiEls.radiusSlider.addEventListener('input', () => {
+        uiState.themeVars.radius = Number(uiEls.radiusSlider.value);
+        uiEls.radiusVal.textContent = `${uiState.themeVars.radius}px`;
+        applyUiToDom();
+        scheduleSaveUiConfig();
+      });
+
+      uiEls.fullWidthToggle.addEventListener('change', () => {
+        uiState.themeVars.fullWidth = uiEls.fullWidthToggle.checked;
+        applyUiToDom();
+        scheduleSaveUiConfig();
+      });
+
+      uiEls.inlineCssInput.addEventListener('input', () => {
+        uiState.inlineCss = uiEls.inlineCssInput.value;
+        applyUiToDom();
+        scheduleSaveUiConfig();
+      });
+
+      uiEls.resetAllUiBtn.addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/ui/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ resetDefault: true }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            uiState = { ...uiState, ...data };
+            applyUiToDom();
+            syncUiControlsFromState();
+            showToast('Đã khôi phục giao diện mặc định');
+          }
+        } catch {
+          showToast('Lỗi khi khôi phục mặc định');
+        }
+      });
+
+      loadUiStateFromServer();
     })();
   </script>
 </body>
