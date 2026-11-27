@@ -7,16 +7,27 @@ const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { StringDecoder } = require('node:string_decoder');
 
+const supervisor = require('./lib/supervisor');
+
+// Chạy `node server.js` trực tiếp -> thành supervisor giữ tiến trình cha sống,
+// còn server thật chạy ở tiến trình con (để restart không bị proot --kill-on-exit dọn mất).
+if (require.main === module && supervisor.shouldRunSupervisor()) {
+  supervisor.runSupervisor(__filename);
+  return;
+}
+
 const {
   VALID_MODES,
   VALID_EFFORTS,
   isSafeId,
   flushAllWrites,
   extractContextUsageFromStep,
+  readLatestUsageFromTranscriptSync,
 } = require('./lib/storage');
 const { createTabsStore } = require('./lib/tabs-store');
 const { createSubagentsStore, validateModelId } = require('./lib/subagents-store');
 const { createAttachmentsStore, DEFAULT_MAX_ATTACHMENT_BYTES } = require('./lib/attachments');
+const { createQuickNotifyManager } = require('./lib/quick-notify');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT) || 3000;
@@ -63,7 +74,8 @@ const PUBLIC_ASSET_MIMES = {
 };
 
 const MAX_INLINE_PROMPT_BYTES = 100 * 1024; // 100KB (dưới ngưỡng MAX_ARG_STRLEN 128KB của Linux)
-const WORKER_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // Tự giải phóng worker nhàn rỗi sau 30 phút
+const WORKER_IDLE_TIMEOUT_MS = Number(process.env.POCKET_AGY_WORKER_IDLE_MS) || 60 * 60 * 1000; // Tự giải phóng worker nhàn rỗi sau 60 phút
+const MAX_WARM_WORKERS = Math.max(1, Math.min(4, Number(process.env.POCKET_AGY_MAX_WARM_WORKERS) || 2)); // Tối đa 2 warm workers sống song song (Tab chính + Subagent)
 const SSE_HEARTBEAT_MS = 10 * 1000; // Nhịp ping giữ kết nối & phát hiện socket đóng băng sớm
 const MAX_TURN_BUFFER_BYTES = 16 * 1024 * 1024; // Đệm tối đa 16MB sự kiện SSE cho mỗi lượt chạy ngầm
 const MAX_CONCURRENT_TURNS = 2; // Bảo vệ RAM cho Termux: tối đa 2 tiến trình đồng thời
@@ -83,9 +95,14 @@ const attachmentsStore = createAttachmentsStore({
   maxFileBytes: MAX_ATTACHMENT_BYTES,
   sendJson,
 });
+const quickNotify = createQuickNotifyManager({
+  dataDir: DATA_DIR,
+  host: HOST,
+  port: PORT,
+});
 
-// Quản lý tối đa 1 persistent warm worker nhàn rỗi + đa luồng theo Tab (turnsByTabId)
-let persistentWorker = null;
+// Quản lý Warm Worker Pool (tối đa MAX_WARM_WORKERS tiến trình stream-json giữ ấm cho cả Tab chính & Subagent)
+const persistentWorkers = [];
 const activeOneShotJobs = new Map(); // turnId -> job
 const turnsByTabId = new Map(); // tabId -> turnRecord mới nhất của tab đó
 const turnsById = new Map(); // turnId -> turnRecord (giữ lịch sử ngắn để nối lại SSE)
@@ -117,11 +134,14 @@ function buildChildEnv() {
   if (!segments.includes(LOCAL_BIN_DIR)) {
     segments.unshift(LOCAL_BIN_DIR);
   }
-  return {
+  const env = {
     ...process.env,
     PATH: segments.join(':'),
     NO_COLOR: '1',
   };
+  // Không để cờ supervisor rò xuống agy/tiến trình con (tránh server lồng nhau hiểu nhầm).
+  delete env[supervisor.SUPERVISED_ENV_KEY];
+  return env;
 }
 
 /**
@@ -318,13 +338,31 @@ function accumulateTurnStateOnServer(turnRecord, payload) {
       const initInfo = evt.init || {};
       const usedModel = initInfo.model || turnRecord.model;
       const permMode = initInfo.permission_mode || turnRecord.mode;
-      const sidBadge = !turnRecord.isSubagent && evt.conversation_id ? `#${String(evt.conversation_id).slice(0, 8)} ` : '';
+      const sidBadge = evt.conversation_id ? `#${String(evt.conversation_id).slice(0, 8)} ` : '';
       upsertServerLog(
         acc,
         'init',
         `Khởi tạo phiên ${sidBadge}· model: ${usedModel} · mode: ${permMode}`,
         'done'
       );
+      if (evt.conversation_id) {
+        if (turnRecord.isSubagent && turnRecord.subagentMeta) {
+          tabsStore
+            .updateTabMeta(turnRecord.tabId, {
+              subagentSessionPatch: {
+                handle: turnRecord.subagentMeta.handle,
+                sessionId: String(evt.conversation_id),
+              },
+            })
+            .catch(() => {});
+        } else if (!turnRecord.isSubagent) {
+          tabsStore
+            .updateTabMeta(turnRecord.tabId, {
+              sessionId: String(evt.conversation_id),
+            })
+            .catch(() => {});
+        }
+      }
       return;
     }
 
@@ -344,8 +382,20 @@ function accumulateTurnStateOnServer(turnRecord, payload) {
         if (!turnRecord.isSubagent) {
           tabsStore
             .updateTabMeta(turnRecord.tabId, {
+              ...(turnRecord.sessionId ? { sessionId: turnRecord.sessionId } : {}),
               contextTokens: usageSnap.contextTokens,
               tokenBreakdown: usageSnap,
+            })
+            .catch(() => {});
+        } else if (turnRecord.subagentMeta) {
+          tabsStore
+            .updateTabMeta(turnRecord.tabId, {
+              subagentSessionPatch: {
+                handle: turnRecord.subagentMeta.handle,
+                sessionId: turnRecord.subagentSessionId || undefined,
+                contextTokens: usageSnap.contextTokens,
+                tokenBreakdown: usageSnap,
+              },
             })
             .catch(() => {});
         }
@@ -480,6 +530,17 @@ function accumulateTurnStateOnServer(turnRecord, payload) {
 function persistCompletedTurnToTab(turnRecord) {
   if (!turnRecord || turnRecord.skipSaveOnReset) return Promise.resolve();
   const acc = turnRecord.acc;
+
+  const targetTranscriptSid = turnRecord.isSubagent ? turnRecord.subagentSessionId : turnRecord.sessionId;
+  if (!acc.sawStepUsage && targetTranscriptSid) {
+    const transcriptUsage = readLatestUsageFromTranscriptSync(targetTranscriptSid);
+    if (transcriptUsage) {
+      acc.contextTokens = transcriptUsage.contextTokens;
+      acc.tokenBreakdown = transcriptUsage;
+      acc.sawStepUsage = true;
+    }
+  }
+
   const elapsedSec = Math.max(0, ((turnRecord.finishedAt || Date.now()) - turnRecord.startedAt) / 1000);
 
   const metaParts = [];
@@ -515,17 +576,37 @@ function persistCompletedTurnToTab(turnRecord) {
     createdAt: Date.now(),
   };
 
-  const metaPatch = !turnRecord.isSubagent
-    ? {
-        sessionId: turnRecord.sessionId || undefined,
+  let metaPatch = null;
+  if (!turnRecord.isSubagent) {
+    metaPatch = {
+      sessionId: turnRecord.sessionId || undefined,
+      ...(turnRecord.activeSubagentHandleAfterTurn !== undefined
+        ? { activeSubagentHandle: turnRecord.activeSubagentHandleAfterTurn }
+        : {}),
+      ...(acc.sawStepUsage && acc.tokenBreakdown
+        ? {
+            contextTokens: acc.contextTokens,
+            tokenBreakdown: acc.tokenBreakdown,
+          }
+        : {}),
+    };
+  } else if (turnRecord.subagentMeta) {
+    metaPatch = {
+      ...(turnRecord.activeSubagentHandleAfterTurn !== undefined
+        ? { activeSubagentHandle: turnRecord.activeSubagentHandleAfterTurn }
+        : {}),
+      subagentSessionPatch: {
+        handle: turnRecord.subagentMeta.handle,
+        sessionId: turnRecord.subagentSessionId || undefined,
         ...(acc.sawStepUsage && acc.tokenBreakdown
           ? {
               contextTokens: acc.contextTokens,
               tokenBreakdown: acc.tokenBreakdown,
             }
           : {}),
-      }
-    : null;
+      },
+    };
+  }
 
   return tabsStore.appendMessage(turnRecord.tabId, assistantMsg, metaPatch).catch((err) => {
     console.warn(`[Pocket AGY] Lỗi lưu lịch sử Tab ${turnRecord.tabId}: ${err.message}`);
@@ -538,10 +619,12 @@ function persistCompletedTurnToTab(turnRecord) {
 function emitTurnEvent(turnRecord, payload) {
   if (!turnRecord || turnRecord.completed) return;
 
-  // Chỉ cập nhật sessionId của Tab chính khi KHÔNG phải tiến trình one-shot của Subagent
-  if (!turnRecord.isSubagent) {
-    const detectedSid = extractSessionIdFromPayload(payload);
-    if (detectedSid) {
+  // Tách biệt hoàn toàn sessionId của Tab chính và subagentSessionId của Subagent
+  const detectedSid = extractSessionIdFromPayload(payload);
+  if (detectedSid) {
+    if (turnRecord.isSubagent) {
+      turnRecord.subagentSessionId = detectedSid;
+    } else {
       turnRecord.sessionId = detectedSid;
     }
   }
@@ -560,7 +643,12 @@ function emitTurnEvent(turnRecord, payload) {
     wire.contextTokens = turnRecord.acc.contextTokens;
     wire.tokenBreakdown = turnRecord.acc.tokenBreakdown;
     wire.sessionId = turnRecord.isSubagent ? '' : turnRecord.sessionId;
+    wire.subagentSessionId = turnRecord.isSubagent ? (turnRecord.subagentSessionId || '') : '';
     wire.subagent = turnRecord.subagentMeta || null;
+    wire.activeSubagentHandle =
+      turnRecord.activeSubagentHandleAfterTurn !== undefined
+        ? turnRecord.activeSubagentHandleAfterTurn
+        : '';
   }
 
   const serialized = `data: ${JSON.stringify(wire)}\n\n`;
@@ -679,24 +767,53 @@ function terminateChildProcess(child, existingKillTimer = null) {
 }
 
 /**
- * Hủy persistent worker duy nhất trên server (tối đa 1 warm worker ~180MB RAM)
+ * Hủy một persistent worker cụ thể trong Warm Worker Pool
  */
-function destroyPersistentWorker(reason = 'reset') {
-  if (!persistentWorker) return false;
-  const worker = persistentWorker;
-  persistentWorker = null;
+function destroySingleWorker(worker, reason = 'reset') {
+  if (!worker) return false;
+  const idx = persistentWorkers.indexOf(worker);
+  if (idx !== -1) {
+    persistentWorkers.splice(idx, 1);
+  }
 
   if (worker.idleTimer) {
     clearTimeout(worker.idleTimer);
     worker.idleTimer = null;
   }
 
-  if (worker.currentTurn && (reason === 'user_stop' || reason === 'user_reset' || reason === 'server_shutdown')) {
+  if (worker.currentTurn && (reason === 'user_stop' || reason === 'user_reset' || reason === 'server_shutdown' || reason === 'tab_deleted')) {
     worker.currentTurn.stoppedByUser = true;
   }
 
   worker.killTimer = terminateChildProcess(worker.child, worker.killTimer);
   return true;
+}
+
+function destroyMatchingIdleWorkers(predicate, reason = 'reset') {
+  let destroyedAny = false;
+  for (const w of persistentWorkers.slice()) {
+    if (!w.currentTurn && predicate(w)) {
+      destroyedAny = destroySingleWorker(w, reason) || destroyedAny;
+    }
+  }
+  return destroyedAny;
+}
+
+function destroyAllPersistentWorkers(reason = 'reset') {
+  let destroyedAny = false;
+  for (const w of persistentWorkers.slice()) {
+    destroyedAny = destroySingleWorker(w, reason) || destroyedAny;
+  }
+  return destroyedAny;
+}
+
+function evictIdleWorkersIfNeeded() {
+  while (persistentWorkers.length >= MAX_WARM_WORKERS) {
+    const idleCandidates = persistentWorkers.filter((w) => !w.currentTurn);
+    if (idleCandidates.length === 0) break;
+    idleCandidates.sort((a, b) => (a.lastUsedAt || 0) - (b.lastUsedAt || 0));
+    destroySingleWorker(idleCandidates[0], 'lru_evict');
+  }
 }
 
 /**
@@ -753,8 +870,8 @@ function stopAllActiveExecutions(reason = 'server_shutdown') {
     }
   }
 
-  if (persistentWorker) {
-    terminatedAny = destroyPersistentWorker(reason) || terminatedAny;
+  if (persistentWorkers.length > 0) {
+    terminatedAny = destroyAllPersistentWorkers(reason) || terminatedAny;
   }
 
   for (const job of Array.from(activeOneShotJobs.values())) {
@@ -768,12 +885,13 @@ function stopAllActiveExecutions(reason = 'server_shutdown') {
 
 function refreshWorkerIdleTimer(worker) {
   if (!worker) return;
+  worker.lastUsedAt = Date.now();
   if (worker.idleTimer) {
     clearTimeout(worker.idleTimer);
   }
   worker.idleTimer = setTimeout(() => {
-    if (persistentWorker === worker && !worker.currentTurn) {
-      destroyPersistentWorker('idle_timeout');
+    if (persistentWorkers.includes(worker) && !worker.currentTurn) {
+      destroySingleWorker(worker, 'idle_timeout');
     }
   }, WORKER_IDLE_TIMEOUT_MS);
   worker.idleTimer.unref();
@@ -1722,6 +1840,18 @@ async function handlePostSubagent(req, res) {
 
   try {
     const saved = await subagentsStore.upsertSubagent(body);
+    destroyMatchingIdleWorkers(
+      (w) => {
+        if (w.subagentHandle !== saved.handle) return false;
+        const ownerTab = w.tabId ? tabsStore.getTabMeta(w.tabId) : null;
+        const expectedModel =
+          saved.model && saved.model !== 'Auto'
+            ? saved.model
+            : (ownerTab && ownerTab.model ? ownerTab.model : 'Auto');
+        return w.model !== expectedModel || w.mode !== saved.mode || w.effort !== saved.effort;
+      },
+      'subagent_config_updated'
+    );
     sendJson(res, 200, {
       ok: true,
       subagent: saved,
@@ -1734,8 +1864,14 @@ async function handlePostSubagent(req, res) {
 
 async function handleDeleteSubagent(urlObj, res) {
   const target = urlObj.searchParams.get('id') || urlObj.searchParams.get('handle') || '';
+  const existing = subagentsStore.findSubagent(target);
   try {
     await subagentsStore.deleteSubagent(target);
+    const deletedHandle = existing ? existing.handle : target.replace(/^@+/, '').toLowerCase();
+    if (deletedHandle) {
+      destroyMatchingIdleWorkers((w) => w.subagentHandle === deletedHandle, 'subagent_deleted');
+      await tabsStore.clearDeletedSubagentFromTabs(deletedHandle).catch(() => {});
+    }
     sendJson(res, 200, {
       ok: true,
       ...subagentsStore.getSnapshot(),
@@ -1766,8 +1902,13 @@ function serializeTurnSummary(turnRecord) {
     mode: turnRecord.mode,
     effort: turnRecord.effort,
     sessionId: turnRecord.isSubagent ? '' : turnRecord.sessionId,
+    subagentSessionId: turnRecord.isSubagent ? (turnRecord.subagentSessionId || '') : '',
     isSubagent: Boolean(turnRecord.isSubagent),
     subagent: turnRecord.subagentMeta || null,
+    activeSubagentHandle:
+      turnRecord.activeSubagentHandleAfterTurn !== undefined
+        ? turnRecord.activeSubagentHandleAfterTurn
+        : '',
     contextTokens: turnRecord.acc.contextTokens || 0,
     tokenBreakdown: turnRecord.acc.tokenBreakdown || null,
     startedAt: turnRecord.startedAt,
@@ -1854,8 +1995,29 @@ async function handlePatchTab(req, res) {
     return;
   }
 
+  if (typeof body.model === 'string' && body.model.trim() && body.model.trim() !== 'Auto') {
+    const mCheck = validateModelId(body.model.trim());
+    if (!mCheck.ok) {
+      sendJson(res, 400, { error: mCheck.error });
+      return;
+    }
+    body.model = mCheck.id;
+  }
+
   try {
     const updated = await tabsStore.updateTabMeta(id, body);
+    if (updated && updated.tab) {
+      const t = updated.tab;
+      destroyMatchingIdleWorkers((w) => {
+        if (w.tabId !== id) return false;
+        if (!w.subagentHandle) {
+          return w.cwd !== t.cwd || w.model !== t.model || w.mode !== t.mode || w.effort !== t.effort;
+        }
+        const sa = subagentsStore.findSubagent(w.subagentHandle);
+        const expectedSaModel = sa && sa.model && sa.model !== 'Auto' ? sa.model : t.model;
+        return w.cwd !== t.cwd || w.model !== expectedSaModel;
+      }, 'tab_config_updated');
+    }
     sendJson(res, 200, {
       ok: true,
       ...updated,
@@ -1905,9 +2067,7 @@ async function handleDeleteTab(urlObj, res) {
   }
   turnsByTabId.delete(id);
 
-  if (persistentWorker && !persistentWorker.currentTurn && persistentWorker.tabId === id) {
-    destroyPersistentWorker('tab_deleted');
-  }
+  destroyMatchingIdleWorkers((w) => w.tabId === id, 'tab_deleted');
 
   try {
     const result = await tabsStore.deleteTabPermanently(id);
@@ -1921,8 +2081,8 @@ async function handleDeleteTab(urlObj, res) {
   }
 }
 
-// ===== SPAWN AGY WORKERS (LUÔN TRUYỀN --add-dir <ATTACHMENTS_DIR>) =====
-function createPersistentWorker({ tabId, cwd, model, mode, effort, sessionId }) {
+// ===== SPAWN AGY WORKERS (WARM WORKER POOL CHO CẢ TAB CHÍNH & SUBAGENT) =====
+function createPersistentWorker({ tabId, subagentHandle = '', cwd, model, mode, effort, sessionId }) {
   const attachmentsDir = attachmentsStore.getAttachmentsDir();
   fs.mkdirSync(attachmentsDir, { recursive: true });
 
@@ -1953,11 +2113,13 @@ function createPersistentWorker({ tabId, cwd, model, mode, effort, sessionId }) 
   const worker = {
     child,
     tabId: tabId || '',
+    subagentHandle: subagentHandle || '',
     cwd,
     model,
     mode,
     effort,
     sessionId: sessionId || '',
+    lastUsedAt: Date.now(),
     initInfo: null,
     currentTurn: null,
     idleTimer: null,
@@ -1967,6 +2129,8 @@ function createPersistentWorker({ tabId, cwd, model, mode, effort, sessionId }) 
     stdoutDecoder: new StringDecoder('utf8'),
     stderrDecoder: new StringDecoder('utf8'),
   };
+
+  persistentWorkers.push(worker);
 
   child.stdin.on('error', () => {});
 
@@ -2059,8 +2223,9 @@ function createPersistentWorker({ tabId, cwd, model, mode, effort, sessionId }) 
       clearTimeout(worker.killTimer);
       worker.killTimer = null;
     }
-    if (persistentWorker === worker) {
-      persistentWorker = null;
+    const poolIdx = persistentWorkers.indexOf(worker);
+    if (poolIdx !== -1) {
+      persistentWorkers.splice(poolIdx, 1);
     }
 
     if (worker.currentTurn) {
@@ -2081,12 +2246,13 @@ function createPersistentWorker({ tabId, cwd, model, mode, effort, sessionId }) 
   return worker;
 }
 
-function canReusePersistentWorker(worker, { cwd, model, mode, effort, sessionId }) {
+function canReusePersistentWorker(worker, { subagentHandle = '', cwd, model, mode, effort, sessionId }) {
   if (!worker || worker.currentTurn) return false;
   const { child } = worker;
   if (!child || child.exitCode !== null || child.signalCode !== null) return false;
   if (!child.stdin || child.stdin.destroyed || !child.stdin.writable) return false;
   if (!sessionId || !worker.sessionId || worker.sessionId !== sessionId) return false;
+  if ((worker.subagentHandle || '') !== (subagentHandle || '')) return false;
 
   return (
     worker.cwd === cwd &&
@@ -2094,6 +2260,15 @@ function canReusePersistentWorker(worker, { cwd, model, mode, effort, sessionId 
     worker.mode === mode &&
     worker.effort === effort
   );
+}
+
+function findReusableWorker(desiredConfig) {
+  for (const w of persistentWorkers) {
+    if (canReusePersistentWorker(w, desiredConfig)) {
+      return w;
+    }
+  }
+  return null;
 }
 
 /**
@@ -2132,7 +2307,7 @@ function runOneShotTurn({
   if (effort && effort !== 'Default') {
     args.push('--effort', effort);
   }
-  if (sessionId && !turnRecord.isSubagent) {
+  if (sessionId) {
     args.push('--resume', sessionId);
   }
 
@@ -2415,52 +2590,174 @@ async function handlePostChat(req, res) {
       return;
     }
 
-    let mode = typeof body.mode === 'string' && VALID_MODES.has(body.mode) ? body.mode : tabMeta.mode;
-    let effort = typeof body.effort === 'string' && VALID_EFFORTS.has(body.effort) ? body.effort : tabMeta.effort;
-    let model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : tabMeta.model;
-    let sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : (tabMeta.sessionId || '');
+    const tabMode = typeof body.mode === 'string' && VALID_MODES.has(body.mode) ? body.mode : tabMeta.mode;
+    const tabEffort = typeof body.effort === 'string' && VALID_EFFORTS.has(body.effort) ? body.effort : tabMeta.effort;
+    let tabModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : tabMeta.model;
+    const requestedSessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+    let sessionId = requestedSessionId || (tabMeta.sessionId || '');
 
-    if (model !== 'Auto') {
-      const mCheck = validateModelId(model);
+    if (tabModel !== 'Auto') {
+      const mCheck = validateModelId(tabModel);
       if (!mCheck.ok) {
         sendJson(res, 400, { error: mCheck.error });
         return;
       }
-      model = mCheck.id;
+      tabModel = mCheck.id;
     }
+
+    let mode = tabMode;
+    let effort = tabEffort;
+    let model = tabModel;
 
     if (sessionId && (sessionId.startsWith('-') || !/^[a-zA-Z0-9._:-]+$/.test(sessionId))) {
       sendJson(res, 400, { error: 'Session ID không hợp lệ.' });
       return;
     }
 
-    // Xác định Subagent (từ trường subagentHandle hoặc cú pháp @handle ở đầu prompt)
+    // Xác định Subagent: hỗ trợ lệnh @off/@main thoát ghim, @handle ghim tự động (Sticky), hoặc kế thừa activeSubagentHandle của Tab
     let resolvedSubagent = null;
     let subagentTaskText = rawUserInput;
+    let nextActiveSubagentHandle = tabMeta.activeSubagentHandle || '';
     const explicitHandle = typeof body.subagentHandle === 'string' ? body.subagentHandle.trim() : '';
+    const directive = subagentsStore.parseMentionDirective(rawUserInput);
 
-    if (explicitHandle) {
+    if (body.unpinSubagent === true || (directive && directive.type === 'unpin')) {
+      const previousPinned = nextActiveSubagentHandle;
+      nextActiveSubagentHandle = '';
+      subagentTaskText = directive ? directive.taskPrompt : rawUserInput;
+
+      // Nếu người dùng chỉ gõ "@off" / "@main" để gỡ ghim mà không kèm câu hỏi hay đính kèm -> phản hồi tức thì 0ms
+      if (!subagentTaskText.trim() && verifiedAttachments.length === 0) {
+        const startedAtQuick = Date.now();
+        const quickTurnId = crypto.randomUUID();
+        const uMsgId = `msg_u_${startedAtQuick.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+        const aMsgId = `msg_a_${startedAtQuick.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+        const replyNote = previousPinned
+          ? `Đã gỡ ghim **@${previousPinned}** và chuyển lại về phiên AI chính của Tab.`
+          : 'Đang ở phiên AI chính của Tab.';
+
+        await tabsStore.appendMessage(
+          tabId,
+          {
+            id: uMsgId,
+            turnId: quickTurnId,
+            role: 'user',
+            text: rawUserInput.trim() || '@off',
+            attachments: [],
+            subagent: null,
+            createdAt: startedAtQuick,
+          },
+          { activeSubagentHandle: '' }
+        );
+
+        const quickTurnRecord = {
+          turnId: quickTurnId,
+          tabId,
+          userMessageId: uMsgId,
+          assistantMessageId: aMsgId,
+          prompt: rawUserInput,
+          displayPrompt: rawUserInput.trim() || '@off',
+          cwd: targetCwd,
+          model,
+          mode,
+          effort,
+          sessionId,
+          subagentSessionId: '',
+          isSubagent: false,
+          subagentMeta: null,
+          activeSubagentHandleAfterTurn: '',
+          startedAt: startedAtQuick,
+          finishedAt: null,
+          completed: false,
+          stoppedByUser: false,
+          skipSaveOnReset: false,
+          nextSeq: 1,
+          events: [],
+          bufferedBytes: 0,
+          subscribers: new Set(),
+          cancelExecution: null,
+          persistencePromise: null,
+          acc: {
+            fullMarkdown: '',
+            lastResponseStepIndex: null,
+            logsMap: new Map(),
+            logsOrder: [],
+            thoughtByStep: new Map(),
+            noticeMessage: '',
+            toolCount: 0,
+            thinkingTokensTotal: 0,
+            reusedWorker: false,
+            contextTokens: tabMeta.contextTokens || 0,
+            tokenBreakdown: tabMeta.tokenBreakdown || null,
+            sawStepUsage: false,
+          },
+        };
+
+        turnsByTabId.set(tabId, quickTurnRecord);
+        turnsById.set(quickTurnId, quickTurnRecord);
+        latestTurn = quickTurnRecord;
+
+        subscribeToTurn(quickTurnRecord, req, res, 0);
+        emitTurnEvent(quickTurnRecord, {
+          type: 'status',
+          phase: 'writing',
+          reusedWorker: true,
+          sessionId,
+          activeSubagentHandle: '',
+          startedAt: startedAtQuick,
+          tabTitle: tabMeta.title || '',
+          userMessageId: uMsgId,
+        });
+        emitTurnEvent(quickTurnRecord, {
+          type: 'agy',
+          data: {
+            event: 'result',
+            result: { status: 'OK', response: replyNote },
+          },
+        });
+        emitTurnEvent(quickTurnRecord, {
+          type: 'done',
+          code: 0,
+          signal: null,
+          stoppedByUser: false,
+          reusedWorker: true,
+        });
+        return;
+      }
+    } else if (explicitHandle) {
       resolvedSubagent = subagentsStore.findSubagent(explicitHandle);
       if (!resolvedSubagent) {
         sendJson(res, 404, { error: `Không tìm thấy Subagent @${explicitHandle.replace(/^@+/, '')}.` });
         return;
       }
-      const leading = subagentsStore.parseLeadingMention(rawUserInput);
-      if (leading && leading.subagent.handle === resolvedSubagent.handle) {
-        subagentTaskText = leading.taskPrompt;
+      if (directive && directive.type === 'subagent' && directive.subagent.handle === resolvedSubagent.handle) {
+        subagentTaskText = directive.taskPrompt;
       }
-    } else {
-      const leading = subagentsStore.parseLeadingMention(rawUserInput);
-      if (leading) {
-        resolvedSubagent = leading.subagent;
-        subagentTaskText = leading.taskPrompt;
+      if (body.sticky !== false) {
+        nextActiveSubagentHandle = resolvedSubagent.handle;
+      }
+    } else if (directive && directive.type === 'subagent') {
+      resolvedSubagent = directive.subagent;
+      subagentTaskText = directive.taskPrompt;
+      if (body.sticky !== false) {
+        nextActiveSubagentHandle = resolvedSubagent.handle;
+      }
+    } else if (nextActiveSubagentHandle) {
+      const stickyFound = subagentsStore.findSubagent(nextActiveSubagentHandle);
+      if (stickyFound) {
+        resolvedSubagent = stickyFound;
+        subagentTaskText = rawUserInput;
+      } else {
+        // Subagent từng ghim đã bị xóa -> tự động gỡ ghim để không kẹt lỗi 404
+        nextActiveSubagentHandle = '';
       }
     }
 
     const isSubagent = Boolean(resolvedSubagent);
     let subagentMeta = null;
+    let subagentSessionId = '';
     let effectivePromptForAgy = '';
-    let displayPrompt = rawUserInput;
+    let displayPrompt = directive && directive.type === 'unpin' ? subagentTaskText : rawUserInput;
 
     if (isSubagent) {
       if (resolvedSubagent.model && resolvedSubagent.model !== 'Auto') {
@@ -2472,22 +2769,42 @@ async function handlePostChat(req, res) {
       if (VALID_EFFORTS.has(resolvedSubagent.effort)) {
         effort = resolvedSubagent.effort;
       }
-      // Cô lập phiên tuyệt đối: Subagent KHÔNG bao giờ truyền --resume <sessionId_chính>
-      sessionId = '';
 
-      const tabContextSummary = resolvedSubagent.includeTabContext
-        ? await tabsStore.getRecentContextSummary(tabId, 6000)
-        : '';
+      // Phiên riêng độc lập cho từng @subagent trên Tab (KHÔNG đụng tới sessionId chính của Tab!)
+      const existingSaEntry =
+        tabMeta.subagentSessions && typeof tabMeta.subagentSessions === 'object'
+          ? tabMeta.subagentSessions[resolvedSubagent.handle]
+          : null;
+      subagentSessionId =
+        existingSaEntry && typeof existingSaEntry.sessionId === 'string'
+          ? existingSaEntry.sessionId.trim()
+          : '';
+      const isResumedSaSession = Boolean(subagentSessionId);
+
+      let tabContextSummary = '';
+      if (resolvedSubagent.includeTabContext) {
+        tabContextSummary = isResumedSaSession
+          ? await tabsStore.getContextDeltaForSubagent(
+              tabId,
+              resolvedSubagent.handle,
+              existingSaEntry ? existingSaEntry.updatedAt : 0,
+              3500
+            )
+          : await tabsStore.getRecentContextSummary(tabId, 6000);
+      }
 
       effectivePromptForAgy = subagentsStore.buildSubagentPrompt({
         subagent: resolvedSubagent,
         userPrompt: subagentTaskText,
         tabContextSummary,
         attachmentBlock: promptPrefix,
+        isResumedSession: isResumedSaSession,
       });
 
-      if (!displayPrompt.trim().startsWith(`@${resolvedSubagent.handle}`)) {
-        displayPrompt = `@${resolvedSubagent.handle} ${displayPrompt.trim()}`.trim();
+      if (!displayPrompt.trim() && verifiedAttachments.length > 0) {
+        displayPrompt = 'Hãy phân tích tệp đính kèm này.';
+      } else if (!displayPrompt.trim()) {
+        displayPrompt = `@${resolvedSubagent.handle}`;
       }
 
       subagentMeta = {
@@ -2522,12 +2839,20 @@ async function handlePostChat(req, res) {
         subagent: subagentMeta,
         createdAt: startedAt,
       },
-      !isSubagent
-        ? { cwd: targetCwd, model, mode, effort }
-        : { cwd: targetCwd }
+      {
+        cwd: targetCwd,
+        model: tabModel,
+        mode: tabMode,
+        effort: tabEffort,
+        activeSubagentHandle: nextActiveSubagentHandle,
+      }
     );
 
     const updatedTabMeta = tabsStore.getTabMeta(tabId);
+    const prevSaEntry =
+      isSubagent && updatedTabMeta && updatedTabMeta.subagentSessions
+        ? updatedTabMeta.subagentSessions[resolvedSubagent.handle]
+        : null;
 
     const turnRecord = {
       turnId,
@@ -2541,8 +2866,10 @@ async function handlePostChat(req, res) {
       mode,
       effort,
       sessionId: isSubagent ? '' : sessionId,
+      subagentSessionId: isSubagent ? subagentSessionId : '',
       isSubagent,
       subagentMeta,
+      activeSubagentHandleAfterTurn: nextActiveSubagentHandle,
       startedAt,
       finishedAt: null,
       completed: false,
@@ -2564,8 +2891,12 @@ async function handlePostChat(req, res) {
         toolCount: 0,
         thinkingTokensTotal: 0,
         reusedWorker: false,
-        contextTokens: isSubagent ? 0 : (updatedTabMeta ? updatedTabMeta.contextTokens : 0),
-        tokenBreakdown: isSubagent ? null : (updatedTabMeta ? updatedTabMeta.tokenBreakdown : null),
+        contextTokens: isSubagent
+          ? (prevSaEntry ? prevSaEntry.contextTokens : 0)
+          : (updatedTabMeta ? updatedTabMeta.contextTokens : 0),
+        tokenBreakdown: isSubagent
+          ? (prevSaEntry ? prevSaEntry.tokenBreakdown : null)
+          : (updatedTabMeta ? updatedTabMeta.tokenBreakdown : null),
         sawStepUsage: false,
       },
     };
@@ -2577,60 +2908,81 @@ async function handlePostChat(req, res) {
     // Gắn kết nối hiện tại làm subscriber đầu tiên
     subscribeToTurn(turnRecord, req, res, 0);
 
-    // Nhánh 1: Subagent hoặc khi persistentWorker đang bận phục vụ Tab khác -> chạy tiến trình one-shot cô lập
-    if (isSubagent || (persistentWorker && persistentWorker.currentTurn)) {
-      emitTurnEvent(turnRecord, {
-        type: 'status',
-        phase: 'init',
-        reusedWorker: false,
-        sessionId: isSubagent ? '' : sessionId,
-        startedAt: turnRecord.startedAt,
-        tabTitle: updatedTabMeta ? updatedTabMeta.title : '',
-        subagent: subagentMeta,
-        userMessageId,
-      });
+    const targetWorkerSessionId = isSubagent ? subagentSessionId : sessionId;
+    const targetSubagentHandle = isSubagent ? resolvedSubagent.handle : '';
+    const desiredConfig = {
+      tabId,
+      subagentHandle: targetSubagentHandle,
+      cwd: targetCwd,
+      model,
+      mode,
+      effort,
+      sessionId: targetWorkerSessionId,
+    };
 
-      runOneShotTurn({
-        turnRecord,
-        rawPrompt: effectivePromptForAgy,
-        targetCwd,
-        mode,
-        model,
-        effort,
-        sessionId: isSubagent ? '' : sessionId,
-        isFallback: false,
-      });
-      return;
-    }
-
-    // Nhánh 2: Phiên chính sử dụng tối đa 1 persistent warm worker duy nhất
-    const desiredConfig = { tabId, cwd: targetCwd, model, mode, effort, sessionId };
-    let worker = null;
+    let worker = findReusableWorker(desiredConfig);
     let reusedWorker = false;
 
-    if (canReusePersistentWorker(persistentWorker, desiredConfig)) {
-      worker = persistentWorker;
+    if (worker) {
       worker.tabId = tabId;
+      worker.lastUsedAt = Date.now();
       reusedWorker = true;
       if (worker.idleTimer) {
         clearTimeout(worker.idleTimer);
         worker.idleTimer = null;
       }
     } else {
-      if (persistentWorker) {
-        destroyPersistentWorker('config_or_session_changed');
+      // Giải phóng ngay mọi idle worker cũ đang giữ cùng sessionId hoặc cùng slot (tabId, subagentHandle) nhưng khác model/mode/effort/cwd
+      destroyMatchingIdleWorkers(
+        (w) =>
+          Boolean(targetWorkerSessionId && w.sessionId && w.sessionId === targetWorkerSessionId) ||
+          (w.tabId === tabId && (w.subagentHandle || '') === targetSubagentHandle),
+        'config_changed'
+      );
+
+      const busyWorkersCount = persistentWorkers.filter((w) => Boolean(w.currentTurn)).length;
+      if (busyWorkersCount >= MAX_WARM_WORKERS) {
+        // Mọi slot warm worker đều đang bận chạy luồng khác -> chạy one-shot cô lập có --resume phiên tương ứng
+        emitTurnEvent(turnRecord, {
+          type: 'status',
+          phase: 'init',
+          reusedWorker: false,
+          sessionId: isSubagent ? '' : sessionId,
+          subagentSessionId: isSubagent ? subagentSessionId : '',
+          activeSubagentHandle: nextActiveSubagentHandle,
+          startedAt: turnRecord.startedAt,
+          tabTitle: updatedTabMeta ? updatedTabMeta.title : '',
+          subagent: subagentMeta,
+          userMessageId,
+        });
+
+        runOneShotTurn({
+          turnRecord,
+          rawPrompt: effectivePromptForAgy,
+          targetCwd,
+          mode,
+          model,
+          effort,
+          sessionId: targetWorkerSessionId,
+          isFallback: false,
+        });
+        return;
       }
+
+      evictIdleWorkersIfNeeded();
       try {
         worker = createPersistentWorker(desiredConfig);
-        persistentWorker = worker;
       } catch (spawnErr) {
         emitTurnEvent(turnRecord, {
           type: 'status',
           phase: 'init',
           reusedWorker: false,
-          sessionId,
+          sessionId: isSubagent ? '' : sessionId,
+          subagentSessionId: isSubagent ? subagentSessionId : '',
+          activeSubagentHandle: nextActiveSubagentHandle,
           startedAt: turnRecord.startedAt,
           tabTitle: updatedTabMeta ? updatedTabMeta.title : '',
+          subagent: subagentMeta,
           userMessageId,
         });
         emitTurnEvent(turnRecord, {
@@ -2644,7 +2996,7 @@ async function handlePostChat(req, res) {
           mode,
           model,
           effort,
-          sessionId,
+          sessionId: targetWorkerSessionId,
           isFallback: true,
         });
         return;
@@ -2664,11 +3016,7 @@ async function handlePostChat(req, res) {
 
     turnRecord.cancelExecution = (reason) => {
       turn.stoppedByUser = true;
-      if (persistentWorker === worker) {
-        return destroyPersistentWorker(reason);
-      }
-      worker.killTimer = terminateChildProcess(worker.child, worker.killTimer);
-      return true;
+      return destroySingleWorker(worker, reason);
     };
 
     const triggerSeamlessFallback = (reasonText) => {
@@ -2677,12 +3025,11 @@ async function handlePostChat(req, res) {
       if (worker.currentTurn === turn) {
         worker.currentTurn = null;
       }
-      const effectiveSessionId = worker.sessionId || turnRecord.sessionId || sessionId;
-      if (persistentWorker === worker) {
-        destroyPersistentWorker('persistent_error_fallback');
-      } else {
-        worker.killTimer = terminateChildProcess(worker.child, worker.killTimer);
-      }
+      const effectiveSessionId =
+        worker.sessionId ||
+        (isSubagent ? turnRecord.subagentSessionId : turnRecord.sessionId) ||
+        targetWorkerSessionId;
+      destroySingleWorker(worker, 'persistent_error_fallback');
       emitTurnEvent(turnRecord, {
         type: 'stderr',
         text: `${reasonText} — tự động fallback sang chế độ -p${effectiveSessionId ? ' --resume' : ''}...`,
@@ -2739,7 +3086,7 @@ async function handlePostChat(req, res) {
         if (worker.currentTurn === turn) {
           worker.currentTurn = null;
         }
-        if (persistentWorker === worker && !turn.stoppedByUser) {
+        if (persistentWorkers.includes(worker) && !turn.stoppedByUser) {
           refreshWorkerIdleTimer(worker);
         }
 
@@ -2799,10 +3146,13 @@ async function handlePostChat(req, res) {
       type: 'status',
       phase: reusedWorker ? 'thinking' : 'init',
       reusedWorker,
-      sessionId: worker.sessionId || sessionId || '',
+      sessionId: isSubagent ? '' : (worker.sessionId || sessionId || ''),
+      subagentSessionId: isSubagent ? (worker.sessionId || subagentSessionId || '') : '',
+      activeSubagentHandle: nextActiveSubagentHandle,
       startedAt: turnRecord.startedAt,
       init: reusedWorker ? worker.initInfo : null,
       tabTitle: updatedTabMeta ? updatedTabMeta.title : '',
+      subagent: subagentMeta,
       userMessageId,
     });
 
@@ -2907,17 +3257,24 @@ async function handlePostReset(req, res) {
     latestTurn = null;
   }
 
-  // Chỉ giải phóng persistentWorker nếu nó đang nhàn rỗi và thuộc về Tab/phiên này
-  if (
-    persistentWorker &&
-    !persistentWorker.currentTurn &&
-    (persistentWorker.tabId === tabId || (targetTab.sessionId && persistentWorker.sessionId === targetTab.sessionId))
-  ) {
-    terminatedProcess = destroyPersistentWorker('user_reset') || terminatedProcess;
+  // Chỉ giải phóng các warm worker nhàn rỗi thuộc về Tab/phiên này (gồm cả worker chính và worker Subagent của Tab)
+  const ownedSessionIds = new Set();
+  if (targetTab.sessionId) ownedSessionIds.add(targetTab.sessionId);
+  if (targetTab.subagentSessions && typeof targetTab.subagentSessions === 'object') {
+    for (const saEntry of Object.values(targetTab.subagentSessions)) {
+      if (saEntry && saEntry.sessionId) ownedSessionIds.add(saEntry.sessionId);
+    }
   }
+  terminatedProcess =
+    destroyMatchingIdleWorkers(
+      (w) => w.tabId === tabId || (w.sessionId && ownedSessionIds.has(w.sessionId)),
+      'user_reset'
+    ) || terminatedProcess;
 
   try {
-    const resetSnap = await tabsStore.resetTabSession(tabId);
+    const resetSnap = await tabsStore.resetTabSession(tabId, {
+      clearSubagent: body.clearSubagent === true,
+    });
     sendJson(res, 200, {
       ok: true,
       stopped: stoppedTurn,
@@ -2943,6 +3300,22 @@ async function handlePostServerRestart(req, res) {
     previousPid: process.pid,
   });
 
+  // Đường chính: đang chạy dưới supervisor -> chỉ cần thoát với mã 75, supervisor sẽ bật lại.
+  if (supervisor.isSupervisedChild()) {
+    setTimeout(async () => {
+      try {
+        await flushAllWrites();
+      } catch {
+        // ignore
+      }
+      stopAllActiveExecutions('server_shutdown');
+      server.close(() => process.exit(supervisor.RESTART_EXIT_CODE));
+      setTimeout(() => process.exit(supervisor.RESTART_EXIT_CODE), 1200).unref();
+    }, 100).unref();
+    return;
+  }
+
+  // Đường dự phòng (POCKET_AGY_NO_SUPERVISOR=1): helper detached tự bật server mới.
   const childEnv = {
     ...buildChildEnv(),
     HOST: String(HOST),
@@ -3249,6 +3622,26 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'POST' && pathname === '/api/server/restart') {
     handlePostServerRestart(req, res);
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/quick-notify') {
+    sendJson(res, 200, quickNotify.getStatus());
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/quick-notify') {
+    readJsonBody(req)
+      .catch(() => ({}))
+      .then(async (body) => {
+        const current = quickNotify.getStatus();
+        const nextEnabled = typeof body.enabled === 'boolean' ? body.enabled : !current.enabled;
+        const result = await quickNotify.setEnabled(nextEnabled);
+        sendJson(res, 200, result);
+      })
+      .catch((err) => {
+        sendJson(res, err.statusCode || 500, { error: err.message });
+      });
     return;
   }
 

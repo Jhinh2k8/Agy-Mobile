@@ -1448,6 +1448,13 @@
               <span id="refreshIcon">↻</span>
             </button>
           </div>
+          <div class="model-subagent-hint" id="modelSubagentHint">
+            <span id="modelSubagentHintText"></span>
+            <div class="model-subagent-hint-actions">
+              <button type="button" class="btn-xs primary" id="applyModelToSubagentBtn">Đổi luôn cho Agent</button>
+              <button type="button" class="btn-xs" id="unpinSubagentFromSettingsBtn">Thoát Agent</button>
+            </div>
+          </div>
         </div>
 
         <div class="field-group settings-grid-2">
@@ -1481,6 +1488,13 @@
             <input type="checkbox" id="copyAttachToCwdToggle" style="width:16px;height:16px;accent-color:var(--accent);" />
             Chép thêm bản sao file đính kèm vào <code>&lt;cwd&gt;/.agy-uploads/</code>
           </label>
+        </div>
+
+        <div class="field-group settings-storage-box" id="quickNotifyBox">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span id="quickNotifyStatusText">📲 Thanh giao lệnh nhanh (Thông báo): Đang kiểm tra...</span>
+            <button type="button" class="btn-xs primary" id="toggleQuickNotifyBtn">⚡ Ghim lên thông báo</button>
+          </div>
         </div>
 
         <div class="field-group settings-grid-2">
@@ -1524,6 +1538,13 @@
 
       <div class="quick-bar" id="quickBar"></div>
       <div class="pending-attachments-bar" id="pendingAttachmentsBar"></div>
+      <div class="sticky-subagent-bar" id="stickySubagentBar">
+        <div class="sticky-subagent-info">
+          <span class="sticky-subagent-dot"></span>
+          <span id="stickySubagentLabel">🤖 Đang ghim Subagent</span>
+        </div>
+        <button type="button" class="sticky-subagent-unpin-btn" id="unpinSubagentBtn" title="Thoát chế độ Subagent để quay về phiên chính của Tab">✕ Thoát</button>
+      </div>
 
       <div class="composer-row">
         <button type="button" class="attach-btn" id="attachFileBtn" title="Đính kèm ảnh, code, PDF, tài liệu (tối đa 50MB/file)">📎</button>
@@ -1585,7 +1606,7 @@
         <div class="ui-pane active" id="saPane_agents">
           <div class="ui-section">
             <div class="ui-section-title">
-              <span>Danh sách Subagent (chạy one-shot cô lập phiên)</span>
+              <span>Danh sách Subagent (tự ghim Sticky &amp; giữ ấm phiên riêng)</span>
               <button type="button" class="btn-xs" id="resetStarterSubagentsBtn">Khôi phục mẫu</button>
             </div>
             <div class="skin-list" id="subagentsList"></div>
@@ -2194,11 +2215,18 @@
         modelSelect: document.getElementById('modelSelect'),
         refreshModelsBtn: document.getElementById('refreshModelsBtn'),
         refreshIcon: document.getElementById('refreshIcon'),
+        modelSubagentHint: document.getElementById('modelSubagentHint'),
+        modelSubagentHintText: document.getElementById('modelSubagentHintText'),
+        applyModelToSubagentBtn: document.getElementById('applyModelToSubagentBtn'),
+        unpinSubagentFromSettingsBtn: document.getElementById('unpinSubagentFromSettingsBtn'),
         modeSelect: document.getElementById('modeSelect'),
         effortSelect: document.getElementById('effortSelect'),
         attachmentsStatsText: document.getElementById('attachmentsStatsText'),
         cleanupAttachmentsBtn: document.getElementById('cleanupAttachmentsBtn'),
         copyAttachToCwdToggle: document.getElementById('copyAttachToCwdToggle'),
+        quickNotifyBox: document.getElementById('quickNotifyBox'),
+        quickNotifyStatusText: document.getElementById('quickNotifyStatusText'),
+        toggleQuickNotifyBtn: document.getElementById('toggleQuickNotifyBtn'),
         chatViewport: document.getElementById('chatViewport'),
         emptyState: document.getElementById('emptyState'),
         messagesList: document.getElementById('messagesList'),
@@ -2206,6 +2234,9 @@
         slashMenuPopup: document.getElementById('slashMenuPopup'),
         quickBar: document.getElementById('quickBar'),
         pendingAttachmentsBar: document.getElementById('pendingAttachmentsBar'),
+        stickySubagentBar: document.getElementById('stickySubagentBar'),
+        stickySubagentLabel: document.getElementById('stickySubagentLabel'),
+        unpinSubagentBtn: document.getElementById('unpinSubagentBtn'),
         attachFileBtn: document.getElementById('attachFileBtn'),
         chatAttachmentInput: document.getElementById('chatAttachmentInput'),
         promptInput: document.getElementById('promptInput'),
@@ -2240,6 +2271,7 @@
         slashMenuItems: [],
         slashActiveIndex: 0,
         serverBootId: '',
+        pendingBootstrapPatch: null,
       };
 
       function isActiveTabStreaming() {
@@ -2310,12 +2342,89 @@
         return state.tabs.find((t) => t.id === state.activeTabId) || null;
       }
 
+      function getActiveStickySubagent(tabObj) {
+        const tab = tabObj || getCurrentTabMeta();
+        if (!tab || !tab.activeSubagentHandle) return null;
+        return state.subagents.find((s) => s.handle === tab.activeSubagentHandle) || null;
+      }
+
+      function syncStickySubagentUi() {
+        const tab = getCurrentTabMeta();
+        const stickySa = getActiveStickySubagent(tab);
+
+        if (stickySa) {
+          const effModel = stickySa.model && stickySa.model !== 'Auto' ? stickySa.model : (tab ? tab.model : state.model);
+          const saSess = tab && tab.subagentSessions ? tab.subagentSessions[stickySa.handle] : null;
+          const sidNote = saSess && saSess.sessionId ? ` · ⚡ #${saSess.sessionId.slice(0, 6)}` : ' · ⚡ Giữ ấm';
+          els.stickySubagentLabel.textContent = `🤖 Đang ghim @${stickySa.handle} · ${effModel}${sidNote}`;
+          els.stickySubagentBar.classList.add('visible');
+          els.unpinSubagentBtn.textContent = `✕ Thoát @${stickySa.handle}`;
+          els.promptInput.placeholder = `Nhắn tiếp cho @${stickySa.handle} (không cần gõ lại @${stickySa.handle})...`;
+        } else {
+          els.stickySubagentBar.classList.remove('visible');
+          els.promptInput.placeholder = 'Nhập yêu cầu (/ lệnh, @subagent)...';
+        }
+
+        if (stickySa && stickySa.model && stickySa.model !== 'Auto' && stickySa.model !== state.model) {
+          els.modelSubagentHintText.textContent =
+            `📌 Tab đang ghim @${stickySa.handle} (đang ưu tiên model riêng: ${stickySa.model}). Model chọn ở trên được lưu cho AI chính của Tab.`;
+          els.applyModelToSubagentBtn.textContent = `Đổi @${stickySa.handle} → ${state.model}`;
+          els.unpinSubagentFromSettingsBtn.textContent = `Thoát @${stickySa.handle}`;
+          els.modelSubagentHint.classList.add('visible');
+        } else {
+          els.modelSubagentHint.classList.remove('visible');
+        }
+
+        els.quickBar.querySelectorAll('.subagent-quick-pill').forEach((btn) => {
+          btn.classList.toggle('active', Boolean(stickySa && btn.dataset.handle === stickySa.handle));
+        });
+      }
+
+      async function setStickySubagentForCurrentTab(nextHandle, { silent = false } = {}) {
+        const tab = getCurrentTabMeta();
+        if (!tab) return;
+        const clean = typeof nextHandle === 'string' ? nextHandle.trim().replace(/^@+/, '').toLowerCase() : '';
+        tab.activeSubagentHandle = clean;
+
+        if (clean) {
+          const stripped = els.promptInput.value.replace(new RegExp('^\\s*@' + clean + '\\s*', 'i'), '');
+          if (stripped !== els.promptInput.value) {
+            els.promptInput.value = stripped;
+            autoResizeTextarea();
+          }
+        }
+
+        syncHeaderSummary();
+        renderTabBar();
+
+        if (!silent) {
+          if (clean) {
+            showToast(`📌 Đã ghim @${clean} — nhắn liên tiếp không cần gõ lại!`);
+          } else {
+            showToast('Đã thoát Subagent · Quay về AI chính của Tab');
+          }
+        }
+
+        await patchTabOnServer({
+          id: tab.id,
+          activeSubagentHandle: clean,
+        });
+      }
+
       // ===== HIỂN THỊ TOKEN KIỂU GOOGLE AI STUDIO TRÊN HEADER =====
       function updateTokenDisplay() {
         const tab = getCurrentTabMeta();
-        const baseTokens = tab ? (Number(tab.contextTokens) || 0) : (Number(state.contextTokens) || 0);
-        const bd = (tab && tab.tokenBreakdown) ? tab.tokenBreakdown : (state.tokenBreakdown || emptyBreakdown());
-        const activeModel = tab ? tab.model : state.model;
+        const stickySa = getActiveStickySubagent(tab);
+        const saSess = stickySa && tab && tab.subagentSessions ? tab.subagentSessions[stickySa.handle] : null;
+        const baseTokens = stickySa
+          ? (saSess ? Number(saSess.contextTokens) || 0 : 0)
+          : (tab ? (Number(tab.contextTokens) || 0) : (Number(state.contextTokens) || 0));
+        const bd = stickySa
+          ? ((saSess && saSess.tokenBreakdown) ? saSess.tokenBreakdown : emptyBreakdown())
+          : ((tab && tab.tokenBreakdown) ? tab.tokenBreakdown : (state.tokenBreakdown || emptyBreakdown()));
+        const activeModel = stickySa && stickySa.model && stickySa.model !== 'Auto'
+          ? stickySa.model
+          : (tab ? tab.model : state.model);
         const limit = getModelContextLimit(activeModel);
 
         const rawInputText = els.promptInput.value || '';
@@ -2399,7 +2508,16 @@
           state.tokenBreakdown = tab.tokenBreakdown || emptyBreakdown();
         }
 
-        if (state.sessionId) {
+        const stickySa = getActiveStickySubagent(tab);
+        if (stickySa) {
+          const saSess = tab && tab.subagentSessions ? tab.subagentSessions[stickySa.handle] : null;
+          const sidShort = saSess && saSess.sessionId ? ' #' + saSess.sessionId.slice(0, 6) : '';
+          els.sessionBadge.textContent = `🤖 @${stickySa.handle}${sidShort}`;
+          els.sessionBadge.title =
+            saSess && saSess.sessionId
+              ? `Đang ghim @${stickySa.handle} · Session: ${saSess.sessionId}`
+              : `Đang ghim @${stickySa.handle} (phiên mới)`;
+        } else if (state.sessionId) {
           els.sessionBadge.textContent = '#' + state.sessionId.slice(0, 8);
           els.sessionBadge.title = 'Session ID: ' + state.sessionId;
         } else {
@@ -2408,18 +2526,24 @@
         }
 
         const shortCwd = state.cwd.length > 22 ? '…' + state.cwd.slice(-20) : state.cwd;
-        const modelLabel = state.model === 'Auto' ? 'Auto' : state.model;
+        const effectiveModel =
+          stickySa && stickySa.model && stickySa.model !== 'Auto'
+            ? `@${stickySa.handle} (${stickySa.model})`
+            : (stickySa ? `@${stickySa.handle} (${state.model})` : (state.model === 'Auto' ? 'Auto' : state.model));
         const effortPart = state.effort !== 'Default' ? ' · ' + state.effort : '';
-        els.summaryLine.textContent = `${shortCwd} · ${state.mode} · ${modelLabel}${effortPart}`;
+        els.summaryLine.textContent = `${shortCwd} · ${state.mode} · ${effectiveModel}${effortPart}`;
 
-        els.cwdInput.value = state.cwd;
+        if (document.activeElement !== els.cwdInput) {
+          els.cwdInput.value = state.cwd;
+        }
         if (['plan', 'accept-edits', 'auto'].includes(state.mode)) {
           els.modeSelect.value = state.mode;
         }
         if (['Default', 'low', 'medium', 'high', 'xhigh', 'max'].includes(state.effort)) {
           els.effortSelect.value = state.effort;
         }
-        if (els.modelSelect.querySelector(`option[value="${CSS.escape ? CSS.escape(state.model) : state.model.replace(/"/g, '')}"]`)) {
+        const hasModelOption = Array.from(els.modelSelect.options).some((opt) => opt.value === state.model);
+        if (hasModelOption) {
           els.modelSelect.value = state.model;
         } else if (state.model) {
           renderModelOptions(state.modelsList);
@@ -2430,34 +2554,132 @@
         });
 
         updateTokenDisplay();
+        syncStickySubagentUi();
         syncComposerActionState();
       }
 
       let metaPatchTimer = null;
-      function scheduleSaveActiveTabConfig() {
+      let configPatchSeq = 0;
+      let pendingTabConfigSnapshot = null;
+      const inFlightConfigByTab = new Map(); // tabId -> { seq, cwd, model, mode, effort }
+
+      async function flushPendingTabConfigPatch() {
+        if (metaPatchTimer !== null) {
+          clearTimeout(metaPatchTimer);
+          metaPatchTimer = null;
+        }
+        if (!pendingTabConfigSnapshot) return null;
+        const snapshot = pendingTabConfigSnapshot;
+        pendingTabConfigSnapshot = null;
+
+        try {
+          const res = await fetch('/api/tabs', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: snapshot.id,
+              cwd: snapshot.cwd,
+              model: snapshot.model,
+              mode: snapshot.mode,
+              effort: snapshot.effort,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          const latestPending = inFlightConfigByTab.get(snapshot.id);
+          if (latestPending && latestPending.seq === snapshot.seq) {
+            inFlightConfigByTab.delete(snapshot.id);
+          }
+          if (!res.ok) {
+            showToast(data.error || 'Không thể lưu cài đặt Tab');
+            return null;
+          }
+          if (!inFlightConfigByTab.has(snapshot.id) && data && Array.isArray(data.tabs)) {
+            applyServerTabsIndex(data);
+            syncHeaderSummary();
+          }
+          return data;
+        } catch {
+          const latestPending = inFlightConfigByTab.get(snapshot.id);
+          if (latestPending && latestPending.seq === snapshot.seq) {
+            inFlightConfigByTab.delete(snapshot.id);
+          }
+          return null;
+        }
+      }
+
+      /**
+       * Cập nhật đồng bộ cài đặt (cwd, model, mode, effort) cho cả state + Tab hiện tại TRƯỚC khi gọi syncHeaderSummary(),
+       * triệt tiêu hoàn toàn lỗi syncHeaderSummary() ghi đè ngược giá trị cũ của Tab lên dropdown Model/Mode/Effort.
+       */
+      function applyActiveTabConfigPatch(patch = {}, { immediate = true } = {}) {
+        if (patch.cwd !== undefined) {
+          state.cwd = String(patch.cwd).trim() || '/root/pocket-agy';
+          try {
+            localStorage.setItem(STORAGE_KEYS.cwd, state.cwd);
+          } catch {}
+        }
+        if (patch.model !== undefined) {
+          state.model = String(patch.model).trim() || 'Auto';
+          try {
+            localStorage.setItem(STORAGE_KEYS.model, state.model);
+          } catch {}
+        }
+        if (patch.mode !== undefined && ['plan', 'accept-edits', 'auto'].includes(patch.mode)) {
+          state.mode = patch.mode;
+          try {
+            localStorage.setItem(STORAGE_KEYS.mode, state.mode);
+          } catch {}
+        }
+        if (patch.effort !== undefined && ['Default', 'low', 'medium', 'high', 'xhigh', 'max'].includes(patch.effort)) {
+          state.effort = patch.effort;
+          try {
+            localStorage.setItem(STORAGE_KEYS.effort, state.effort);
+          } catch {}
+        }
+
         const tab = getCurrentTabMeta();
-        if (!tab) return;
+        if (!tab) {
+          state.pendingBootstrapPatch = {
+            ...(state.pendingBootstrapPatch || {}),
+            ...(patch.cwd !== undefined ? { cwd: state.cwd } : {}),
+            ...(patch.model !== undefined ? { model: state.model } : {}),
+            ...(patch.mode !== undefined ? { mode: state.mode } : {}),
+            ...(patch.effort !== undefined ? { effort: state.effort } : {}),
+          };
+          syncHeaderSummary();
+          return Promise.resolve(null);
+        }
+
         tab.cwd = state.cwd;
         tab.model = state.model;
         tab.mode = state.mode;
         tab.effort = state.effort;
 
-        clearTimeout(metaPatchTimer);
-        const targetId = tab.id;
-        const payload = {
-          id: targetId,
+        configPatchSeq += 1;
+        const snapshot = {
+          seq: configPatchSeq,
+          id: tab.id,
           cwd: state.cwd,
           model: state.model,
           mode: state.mode,
           effort: state.effort,
         };
+        pendingTabConfigSnapshot = snapshot;
+        inFlightConfigByTab.set(tab.id, snapshot);
+
+        syncHeaderSummary();
+
+        if (metaPatchTimer !== null) {
+          clearTimeout(metaPatchTimer);
+          metaPatchTimer = null;
+        }
+        if (immediate) {
+          return flushPendingTabConfigPatch();
+        }
         metaPatchTimer = setTimeout(() => {
-          fetch('/api/tabs', {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          }).catch(() => {});
+          flushPendingTabConfigPatch();
         }, 250);
+        return Promise.resolve(null);
       }
 
       function toggleSettings(forceState) {
@@ -2477,7 +2699,17 @@
       function applyServerTabsIndex(data) {
         if (!data || typeof data !== 'object') return;
         if (Array.isArray(data.tabs)) {
-          state.tabs = data.tabs;
+          state.tabs = data.tabs.map((t) => {
+            const pendingCfg = t && t.id ? inFlightConfigByTab.get(t.id) : null;
+            if (!pendingCfg) return t;
+            return {
+              ...t,
+              cwd: pendingCfg.cwd,
+              model: pendingCfg.model,
+              mode: pendingCfg.mode,
+              effort: pendingCfg.effort,
+            };
+          });
         }
         if (Array.isArray(data.runningTabIds)) {
           state.runningTabIds = new Set(data.runningTabIds);
@@ -2666,6 +2898,9 @@
       }
 
       async function patchTabOnServer(payload) {
+        if (pendingTabConfigSnapshot) {
+          await flushPendingTabConfigPatch();
+        }
         try {
           const res = await fetch('/api/tabs', {
             method: 'PATCH',
@@ -2743,6 +2978,9 @@
       }
 
       async function createNewTab() {
+        if (pendingTabConfigSnapshot) {
+          await flushPendingTabConfigPatch();
+        }
         try {
           const res = await fetch('/api/tabs', {
             method: 'POST',
@@ -2776,6 +3014,9 @@
        */
       async function switchTab(tabId, skipNetworkIfCached = false) {
         if (!tabId) return;
+        if (pendingTabConfigSnapshot) {
+          await flushPendingTabConfigPatch();
+        }
 
         // Tháo DOM binding của mọi runner đang chạy để không vẽ nhầm sang Tab mới
         for (const runner of state.tabRunners.values()) {
@@ -2889,6 +3130,8 @@
           : DEFAULT_MODELS;
         state.modelsList = list;
 
+        const prevSaModel = els.saModelSelect.value || 'Auto';
+
         els.modelSelect.innerHTML = '';
         els.saModelSelect.innerHTML = '';
 
@@ -2898,19 +3141,24 @@
         els.saModelSelect.appendChild(saAutoOpt);
 
         let foundSaved = false;
+        let foundSaSaved = prevSaModel === 'Auto';
         for (const item of list) {
           if (!item || typeof item.id !== 'string') continue;
           const opt = document.createElement('option');
           opt.value = item.id;
           const customTag = item.custom ? ' ★' : '';
-          opt.textContent = item.id === 'Auto' ? item.label : `${item.label} (${item.id})${customTag}`;
+          opt.textContent =
+            item.id === 'Auto'
+              ? item.label
+              : (item.label && item.label !== item.id ? `${item.label} (${item.id})${customTag}` : `${item.id}${customTag}`);
           if (item.id === state.model) foundSaved = true;
           els.modelSelect.appendChild(opt);
 
           if (item.id !== 'Auto') {
             const saOpt = document.createElement('option');
             saOpt.value = item.id;
-            saOpt.textContent = `${item.label} (${item.id})${customTag}`;
+            saOpt.textContent = opt.textContent;
+            if (item.id === prevSaModel) foundSaSaved = true;
             els.saModelSelect.appendChild(saOpt);
           }
         }
@@ -2922,7 +3170,15 @@
           els.modelSelect.appendChild(customOpt);
         }
 
-        els.modelSelect.value = state.model;
+        if (!foundSaSaved && prevSaModel) {
+          const extraSaOpt = document.createElement('option');
+          extraSaOpt.value = prevSaModel;
+          extraSaOpt.textContent = prevSaModel;
+          els.saModelSelect.appendChild(extraSaOpt);
+        }
+
+        els.modelSelect.value = state.model || 'Auto';
+        els.saModelSelect.value = prevSaModel || 'Auto';
         updateTokenDisplay();
       }
 
@@ -3029,10 +3285,7 @@
           useBtn.className = 'btn-xs primary';
           useBtn.textContent = 'Chọn';
           useBtn.addEventListener('click', () => {
-            state.model = cm.id;
-            localStorage.setItem(STORAGE_KEYS.model, state.model);
-            syncHeaderSummary();
-            scheduleSaveActiveTabConfig();
+            applyActiveTabConfigPatch({ model: cm.id }, { immediate: true });
             renderCustomModelsList();
             showToast(`Đã chọn model: ${cm.id}`);
           });
@@ -3048,14 +3301,14 @@
               const data = await res.json();
               if (res.ok) {
                 state.customModels = data.customModels || [];
-                if (state.model === cm.id) {
-                  state.model = 'Auto';
-                  localStorage.setItem(STORAGE_KEYS.model, 'Auto');
-                }
+                const wasSelected = state.model === cm.id;
                 renderModelOptions(data.models || DEFAULT_MODELS);
+                if (wasSelected) {
+                  applyActiveTabConfigPatch({ model: 'Auto' }, { immediate: true });
+                } else {
+                  syncHeaderSummary();
+                }
                 renderCustomModelsList();
-                syncHeaderSummary();
-                scheduleSaveActiveTabConfig();
                 showToast('Đã xóa model tùy chỉnh');
               }
             } catch {
@@ -3112,13 +3365,17 @@
           const actions = document.createElement('div');
           actions.className = 'skin-actions';
 
+          const curTab = getCurrentTabMeta();
+          const isPinnedHere = Boolean(curTab && curTab.activeSubagentHandle === sa.handle);
+
           const invokeBtn = document.createElement('button');
           invokeBtn.type = 'button';
-          invokeBtn.className = 'btn-xs primary';
-          invokeBtn.textContent = 'Gọi';
+          invokeBtn.className = 'btn-xs' + (isPinnedHere ? '' : ' primary');
+          invokeBtn.textContent = isPinnedHere ? 'Bỏ ghim' : '📌 Ghim';
           invokeBtn.addEventListener('click', () => {
             setSubagentModalOpen(false);
-            insertSubagentPrefix(sa.handle);
+            setStickySubagentForCurrentTab(isPinnedHere ? '' : sa.handle);
+            els.promptInput.focus();
           });
 
           const editBtn = document.createElement('button');
@@ -3130,7 +3387,7 @@
             els.saEditIdInput.value = sa.id;
             els.saHandleInput.value = '@' + sa.handle;
             els.saNameInput.value = sa.name;
-            if (!els.saModelSelect.querySelector(`option[value="${sa.model.replace(/"/g, '')}"]`)) {
+            if (!Array.from(els.saModelSelect.options).some((opt) => opt.value === sa.model)) {
               const extra = document.createElement('option');
               extra.value = sa.model;
               extra.textContent = sa.model;
@@ -3157,9 +3414,13 @@
               const data = await res.json();
               if (res.ok) {
                 state.subagents = data.subagents || [];
+                state.tabs.forEach((t) => {
+                  if (t.activeSubagentHandle === sa.handle) t.activeSubagentHandle = '';
+                });
                 if (els.saEditIdInput.value === sa.id) clearSubagentForm();
                 renderSubagentsList();
                 renderQuickPrompts();
+                syncHeaderSummary();
                 showToast(`Đã xóa @${sa.handle}`);
               }
             } catch {
@@ -3188,13 +3449,12 @@
       }
 
       function insertSubagentPrefix(handle) {
-        const cur = els.promptInput.value;
-        const stripped = cur.replace(/^\s*@[a-zA-Z0-9_-]{1,32}\s*/, '');
-        els.promptInput.value = `@${handle} ${stripped}`;
-        autoResizeTextarea();
+        const curTab = getCurrentTabMeta();
+        const isAlreadyPinned = Boolean(curTab && curTab.activeSubagentHandle === handle);
+        hideSlashMenu();
+        setStickySubagentForCurrentTab(isAlreadyPinned ? '' : handle);
         updateTokenDisplay();
         syncComposerActionState();
-        hideSlashMenu();
         els.promptInput.focus();
       }
 
@@ -3203,13 +3463,16 @@
         els.quickBar.innerHTML = '';
         els.quickBar.classList.toggle('editing', state.editingQuickPrompts);
 
-        // Hàng đầu tiên: các nút gọi nhanh @subagent
+        // Hàng đầu tiên: các nút bật/tắt ghim nhanh @subagent (Sticky)
+        const curTab = getCurrentTabMeta();
         state.subagents.forEach((sa) => {
           const saBtn = document.createElement('button');
           saBtn.type = 'button';
-          saBtn.className = 'subagent-quick-pill';
+          saBtn.className =
+            'subagent-quick-pill' + (curTab && curTab.activeSubagentHandle === sa.handle ? ' active' : '');
+          saBtn.dataset.handle = sa.handle;
           saBtn.textContent = `🤖 @${sa.handle}`;
-          saBtn.title = `${sa.name} (${sa.model})`;
+          saBtn.title = `${sa.name} (${sa.model}) — Chạm để ghim / bỏ ghim cho Tab này`;
           saBtn.addEventListener('click', () => insertSubagentPrefix(sa.handle));
           els.quickBar.appendChild(saBtn);
         });
@@ -3437,13 +3700,25 @@
           }));
         } else if (mentionMatch) {
           const q = mentionMatch[1].toLowerCase();
-          items = state.subagents
-            .filter((s) => s.handle.toLowerCase().startsWith(q))
-            .map((s) => ({
-              token: '@' + s.handle,
-              desc: `${s.name} · ${s.model}`,
+          const stickyNow = getActiveStickySubagent();
+          if (stickyNow && 'off'.startsWith(q)) {
+            items.push({
+              token: '@off',
+              desc: `Thoát @${stickyNow.handle} đang ghim · Quay về AI chính của Tab`,
               isSubagent: true,
-            }));
+              unpinAction: true,
+            });
+          }
+          state.subagents
+            .filter((s) => s.handle.toLowerCase().startsWith(q))
+            .forEach((s) => {
+              items.push({
+                token: '@' + s.handle,
+                handle: s.handle,
+                desc: `${s.name} · ${s.model} (ghim Sticky & giữ ấm)`,
+                isSubagent: true,
+              });
+            });
         }
 
         if (!items.length) {
@@ -3484,8 +3759,16 @@
       function applySlashMenuSelection(idx) {
         const chosen = state.slashMenuItems[idx];
         if (!chosen) return;
-        els.promptInput.value = chosen.token + ' ';
         hideSlashMenu();
+        if (chosen.unpinAction) {
+          els.promptInput.value = '';
+          setStickySubagentForCurrentTab('');
+        } else if (chosen.isSubagent && chosen.handle) {
+          els.promptInput.value = '';
+          setStickySubagentForCurrentTab(chosen.handle);
+        } else {
+          els.promptInput.value = chosen.token + ' ';
+        }
         autoResizeTextarea();
         updateTokenDisplay();
         syncComposerActionState();
@@ -3955,6 +4238,28 @@
           }
         };
 
+        const updateSubagentSessionInMemory = (handle, patch) => {
+          const t = state.tabs.find((x) => x.id === tabId);
+          if (!t || !handle) return;
+          if (!t.subagentSessions || typeof t.subagentSessions !== 'object') {
+            t.subagentSessions = {};
+          }
+          const prev = t.subagentSessions[handle] || {
+            sessionId: '',
+            contextTokens: 0,
+            tokenBreakdown: emptyBreakdown(),
+            updatedAt: 0,
+          };
+          t.subagentSessions[handle] = {
+            ...prev,
+            ...patch,
+            updatedAt: Date.now(),
+          };
+          if (state.activeTabId === tabId) {
+            syncHeaderSummary();
+          }
+        };
+
         const applyStepUsageSnapshot = (usageObj) => {
           const snap = extractContextUsage(usageObj);
           if (!snap) return;
@@ -3962,6 +4267,11 @@
           runner.latestTurnContextTokens = snap.contextTokens;
           if (!runner.isSubagent) {
             updateTabMetaInMemory({
+              contextTokens: snap.contextTokens,
+              tokenBreakdown: snap,
+            });
+          } else if (runner.subagentMeta && runner.subagentMeta.handle) {
+            updateSubagentSessionInMemory(runner.subagentMeta.handle, {
               contextTokens: snap.contextTokens,
               tokenBreakdown: snap,
             });
@@ -3973,6 +4283,8 @@
 
           if (!runner.isSubagent && evt.conversation_id) {
             updateTabMetaInMemory({ sessionId: evt.conversation_id });
+          } else if (runner.isSubagent && runner.subagentMeta && evt.conversation_id) {
+            updateSubagentSessionInMemory(runner.subagentMeta.handle, { sessionId: evt.conversation_id });
           }
 
           if (evt.event === 'init') {
@@ -3982,7 +4294,7 @@
             const permMode = initInfo.permission_mode || (tabRef && tabRef.mode) || 'auto';
             runner.upsertRunnerLog(
               'init',
-              `Khởi tạo phiên ${!runner.isSubagent && evt.conversation_id ? '#' + evt.conversation_id.slice(0, 8) + ' ' : ''}· model: ${usedModel} · mode: ${permMode}`,
+              `Khởi tạo phiên ${evt.conversation_id ? '#' + evt.conversation_id.slice(0, 8) + ' ' : ''}· model: ${usedModel} · mode: ${permMode}`,
               'done'
             );
             if (runner.currentPhase !== 'writing') {
@@ -4155,11 +4467,19 @@
               }
 
               if (payload.type === 'status') {
+                if (typeof payload.activeSubagentHandle === 'string') {
+                  updateTabMetaInMemory({ activeSubagentHandle: payload.activeSubagentHandle });
+                }
                 if (payload.subagent) {
                   runner.isSubagent = true;
                   runner.subagentMeta = payload.subagent;
                   if (runner.isViewingThisTab()) {
                     runner.domUi.setSubagentBadge(payload.subagent);
+                  }
+                  if (payload.subagentSessionId) {
+                    updateSubagentSessionInMemory(payload.subagent.handle, {
+                      sessionId: payload.subagentSessionId,
+                    });
                   }
                 }
                 if (!runner.isSubagent && payload.sessionId) {
@@ -4203,10 +4523,23 @@
               } else if (payload.type === 'done') {
                 runner.receivedDone = true;
                 if (payload.reusedWorker) runner.reusedWarmWorker = true;
+                if (typeof payload.activeSubagentHandle === 'string') {
+                  updateTabMetaInMemory({ activeSubagentHandle: payload.activeSubagentHandle });
+                }
                 if (!runner.isSubagent && payload.tokenBreakdown) {
                   updateTabMetaInMemory({
                     contextTokens: Number(payload.contextTokens) || payload.tokenBreakdown.contextTokens || 0,
                     tokenBreakdown: payload.tokenBreakdown,
+                  });
+                } else if (runner.isSubagent && runner.subagentMeta) {
+                  updateSubagentSessionInMemory(runner.subagentMeta.handle, {
+                    ...(payload.subagentSessionId ? { sessionId: payload.subagentSessionId } : {}),
+                    ...(payload.tokenBreakdown
+                      ? {
+                          contextTokens: Number(payload.contextTokens) || payload.tokenBreakdown.contextTokens || 0,
+                          tokenBreakdown: payload.tokenBreakdown,
+                        }
+                      : {}),
                   });
                 }
                 if (!runner.isSubagent && payload.sessionId) {
@@ -4529,6 +4862,18 @@
 
         if (!rawPrompt.trim() && readyAttachments.length === 0) return;
 
+        // Xử lý nhanh nếu người dùng gõ @off / @main đơn lẻ để thoát chế độ ghim Subagent (0ms, không tốn lượt gọi AI)
+        if (/^\s*@(main|default|off|none|tab|reset-agent)\s*$/i.test(rawPrompt) && readyAttachments.length === 0) {
+          hideSlashMenu();
+          if (typeof overridePromptText !== 'string') {
+            els.promptInput.value = '';
+            autoResizeTextarea();
+          }
+          await setStickySubagentForCurrentTab('');
+          syncComposerActionState();
+          return;
+        }
+
         hideSlashMenu();
         els.tokenPopover.classList.remove('open');
         toggleSettings(false);
@@ -4557,25 +4902,55 @@
         }
         state.pendingAttachments = [];
         renderPendingAttachments();
-        syncHeaderSummary();
         state.stickToBottom = true;
 
-        // Nhận diện nhanh nếu gọi @subagent ở đầu câu để hiển thị huy hiệu ngay lập tức
+        // Nhận diện nhanh @subagent (từ câu hiện tại hoặc từ trạng thái Sticky đang ghim trên Tab)
         let matchedSubagentMeta = null;
-        const mention = rawPrompt.match(/^\s*@([a-zA-Z0-9_-]{1,32})(?:\s+[\s\S]*)?$/);
-        if (mention) {
+        let displayPromptRaw = rawPrompt;
+        const unpinPrefixMatch = rawPrompt.match(/^\s*@(main|default|off|none|tab|reset-agent)\s+([\s\S]+)$/i);
+        const mention = !unpinPrefixMatch ? rawPrompt.match(/^\s*@([a-zA-Z0-9_-]{1,32})(?:\s+[\s\S]*)?$/) : null;
+
+        if (unpinPrefixMatch) {
+          if (curTab) curTab.activeSubagentHandle = '';
+          displayPromptRaw = unpinPrefixMatch[2];
+        } else if (mention) {
           const sa = state.subagents.find((s) => s.handle === mention[1].toLowerCase());
           if (sa) {
+            if (curTab) curTab.activeSubagentHandle = sa.handle;
             matchedSubagentMeta = {
               id: sa.id,
               handle: sa.handle,
               name: sa.name,
               model: sa.model && sa.model !== 'Auto' ? sa.model : state.model,
             };
+          } else if (curTab && curTab.activeSubagentHandle) {
+            const stickySa = state.subagents.find((s) => s.handle === curTab.activeSubagentHandle);
+            if (stickySa) {
+              matchedSubagentMeta = {
+                id: stickySa.id,
+                handle: stickySa.handle,
+                name: stickySa.name,
+                model: stickySa.model && stickySa.model !== 'Auto' ? stickySa.model : state.model,
+              };
+            }
+          }
+        } else if (curTab && curTab.activeSubagentHandle) {
+          const stickySa = state.subagents.find((s) => s.handle === curTab.activeSubagentHandle);
+          if (stickySa) {
+            matchedSubagentMeta = {
+              id: stickySa.id,
+              handle: stickySa.handle,
+              name: stickySa.name,
+              model: stickySa.model && stickySa.model !== 'Auto' ? stickySa.model : state.model,
+            };
+          } else {
+            curTab.activeSubagentHandle = '';
           }
         }
 
-        const displayPrompt = rawPrompt.trim() ? rawPrompt : 'Hãy phân tích tệp đính kèm này.';
+        syncHeaderSummary();
+
+        const displayPrompt = displayPromptRaw.trim() ? displayPromptRaw : 'Hãy phân tích tệp đính kèm này.';
         appendUserMessageDom(displayPrompt, readyAttachments);
 
         const cachedMsgs = state.messagesByTab.get(tabId) || [];
@@ -4601,7 +4976,7 @@
             model: state.model,
             mode: state.mode,
             effort: state.effort,
-            sessionId: state.sessionId,
+            sessionId: (curTab && curTab.sessionId) || state.sessionId || '',
             attachments: readyAttachments.map((a) => ({ id: a.id })),
           },
         });
@@ -4692,6 +5067,12 @@
             syncHeaderSummary();
           } else if (targetTabId) {
             await switchTab(targetTabId);
+          }
+
+          if (state.pendingBootstrapPatch) {
+            const earlyPatch = state.pendingBootstrapPatch;
+            state.pendingBootstrapPatch = null;
+            await applyActiveTabConfigPatch(earlyPatch, { immediate: true });
           }
 
           // Kiểm tra nếu Tab đang mở có tiến trình chạy ngầm trên server
@@ -4946,6 +5327,7 @@
           clearSubagentForm();
           renderSubagentsList();
           renderQuickPrompts();
+          syncHeaderSummary();
           showToast(`Đã lưu Subagent @${data.subagent.handle}`);
         } catch {
           showToast('Lỗi kết nối khi lưu Subagent');
@@ -4994,12 +5376,9 @@
           els.customModelLabelInput.value = '';
           els.customModelMaxTokensInput.value = '';
           state.customModels = data.customModels || [];
-          state.model = data.model.id;
-          localStorage.setItem(STORAGE_KEYS.model, state.model);
           renderModelOptions(data.models || DEFAULT_MODELS);
+          applyActiveTabConfigPatch({ model: data.model.id }, { immediate: true });
           renderCustomModelsList();
-          syncHeaderSummary();
-          scheduleSaveActiveTabConfig();
           showToast(`Đã thêm và chọn model: ${data.model.id}`);
         } catch {
           showToast('Lỗi kết nối khi lưu model tùy chỉnh');
@@ -5053,8 +5432,84 @@
       });
 
       // Header & Settings controls
-      els.toggleSettingsArea.addEventListener('click', () => toggleSettings());
-      els.toggleSettingsBtn.addEventListener('click', () => toggleSettings());
+      let quickNotifyEnabled = false;
+
+      function applyQuickNotifyUi(data) {
+        if (!data || data.available === false) {
+          els.quickNotifyStatusText.textContent = '📲 Giao lệnh nhanh: Cần cài gói termux-api';
+          els.toggleQuickNotifyBtn.textContent = 'Chưa có Termux:API';
+          els.toggleQuickNotifyBtn.disabled = true;
+          els.toggleQuickNotifyBtn.className = 'btn-xs';
+          return;
+        }
+        quickNotifyEnabled = Boolean(data.enabled);
+        els.toggleQuickNotifyBtn.disabled = false;
+        if (quickNotifyEnabled) {
+          els.quickNotifyStatusText.textContent = data.running
+            ? '📲 Thanh giao lệnh nhanh: ⏳ Đang xử lý lệnh...'
+            : '📲 Thanh giao lệnh nhanh: 🟢 Đang ghim trên thanh thông báo';
+          els.toggleQuickNotifyBtn.textContent = '✕ Tắt ghim';
+          els.toggleQuickNotifyBtn.className = 'btn-xs danger';
+        } else {
+          els.quickNotifyStatusText.textContent = '📲 Giao lệnh nhanh: Chạm để ghim ô nhập lên thanh thông báo';
+          els.toggleQuickNotifyBtn.textContent = '⚡ Ghim lên thông báo';
+          els.toggleQuickNotifyBtn.className = 'btn-xs primary';
+        }
+      }
+
+      async function loadQuickNotifyStatus() {
+        try {
+          const res = await fetch('/api/quick-notify', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          applyQuickNotifyUi(data);
+        } catch {
+          // ignore
+        }
+      }
+
+      els.toggleQuickNotifyBtn.addEventListener('click', async () => {
+        const targetEnable = !quickNotifyEnabled;
+        els.toggleQuickNotifyBtn.disabled = true;
+        els.toggleQuickNotifyBtn.textContent = targetEnable ? '⏳ Đang ghim...' : '⏳ Đang tắt...';
+        try {
+          const res = await fetch('/api/quick-notify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: targetEnable }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.error || 'Không thể bật/tắt thanh giao lệnh nhanh');
+            loadQuickNotifyStatus();
+            return;
+          }
+          applyQuickNotifyUi(data);
+          showToast(
+            data.enabled
+              ? '✅ Đã ghim thanh giao lệnh lên Thông báo điện thoại!'
+              : 'Đã ẩn thanh giao lệnh nhanh'
+          );
+          if (data.enabled) {
+            fetch('/api/tabs', { cache: 'no-store' })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => { if (d) applyServerTabsIndex(d); })
+              .catch(() => {});
+          }
+        } catch {
+          showToast('Lỗi kết nối tới Server (hãy khởi động lại Server nếu vừa cập nhật)');
+          els.toggleQuickNotifyBtn.disabled = false;
+        }
+      });
+
+      els.toggleSettingsArea.addEventListener('click', () => {
+        toggleSettings();
+        loadQuickNotifyStatus();
+      });
+      els.toggleSettingsBtn.addEventListener('click', () => {
+        toggleSettings();
+        loadQuickNotifyStatus();
+      });
 
       els.newSessionTopBtn.addEventListener('click', () => resetCurrentTabSession());
       els.newSessionPanelBtn.addEventListener('click', () => {
@@ -5065,10 +5520,13 @@
       els.restartServerBtn.addEventListener('click', () => triggerServerRestart());
 
       els.cwdInput.addEventListener('input', () => {
-        state.cwd = els.cwdInput.value.trim() || '/root/pocket-agy';
-        localStorage.setItem(STORAGE_KEYS.cwd, state.cwd);
-        syncHeaderSummary();
-        scheduleSaveActiveTabConfig();
+        const nextCwd = els.cwdInput.value.trim() || '/root/pocket-agy';
+        applyActiveTabConfigPatch({ cwd: nextCwd }, { immediate: false });
+      });
+
+      els.cwdInput.addEventListener('blur', () => {
+        els.cwdInput.value = state.cwd;
+        flushPendingTabConfigPatch();
       });
 
       els.cwdChips.addEventListener('click', (e) => {
@@ -5077,40 +5535,81 @@
         const target = chip.dataset.cwd;
         if (!target) return;
         els.cwdInput.value = target;
-        state.cwd = target;
-        localStorage.setItem(STORAGE_KEYS.cwd, target);
-        syncHeaderSummary();
-        scheduleSaveActiveTabConfig();
+        applyActiveTabConfigPatch({ cwd: target }, { immediate: true });
         showToast('Đã chọn ' + target);
       });
 
       els.modelSelect.addEventListener('change', () => {
-        state.model = els.modelSelect.value;
-        localStorage.setItem(STORAGE_KEYS.model, state.model);
-        syncHeaderSummary();
-        scheduleSaveActiveTabConfig();
+        const chosen = els.modelSelect.value || 'Auto';
+        applyActiveTabConfigPatch({ model: chosen }, { immediate: true });
+        const stickySa = getActiveStickySubagent();
+        if (stickySa && stickySa.model && stickySa.model !== 'Auto' && stickySa.model !== chosen) {
+          showToast(`Đã lưu Model Tab: ${chosen} (đang ghim @${stickySa.handle} dùng ${stickySa.model})`);
+        } else {
+          showToast(`Đã chọn model: ${chosen}`);
+        }
+      });
+
+      els.applyModelToSubagentBtn.addEventListener('click', async () => {
+        const stickySa = getActiveStickySubagent();
+        if (!stickySa) return;
+        const targetModel = state.model || 'Auto';
+        els.applyModelToSubagentBtn.disabled = true;
+        try {
+          const res = await fetch('/api/subagents', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: stickySa.id,
+              handle: stickySa.handle,
+              name: stickySa.name,
+              model: targetModel,
+              mode: stickySa.mode,
+              effort: stickySa.effort,
+              includeTabContext: stickySa.includeTabContext !== false,
+              systemPrompt: stickySa.systemPrompt || '',
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            showToast(data.error || 'Không thể cập nhật model cho Subagent');
+            return;
+          }
+          state.subagents = data.subagents || [];
+          renderSubagentsList();
+          renderQuickPrompts();
+          syncHeaderSummary();
+          showToast(`✅ Đã cập nhật @${stickySa.handle} sang model: ${targetModel}`);
+        } catch {
+          showToast('Lỗi kết nối khi cập nhật Subagent');
+        } finally {
+          els.applyModelToSubagentBtn.disabled = false;
+        }
+      });
+
+      els.unpinSubagentFromSettingsBtn.addEventListener('click', () => {
+        setStickySubagentForCurrentTab('');
       });
 
       els.refreshModelsBtn.addEventListener('click', () => loadModels(true));
 
       els.modeSelect.addEventListener('change', () => {
-        state.mode = els.modeSelect.value;
-        localStorage.setItem(STORAGE_KEYS.mode, state.mode);
-        syncHeaderSummary();
-        scheduleSaveActiveTabConfig();
+        const chosen = els.modeSelect.value || 'auto';
+        applyActiveTabConfigPatch({ mode: chosen }, { immediate: true });
+        showToast(`Đã chọn mode: ${chosen}`);
       });
 
       els.effortSelect.addEventListener('change', () => {
-        state.effort = els.effortSelect.value;
-        localStorage.setItem(STORAGE_KEYS.effort, state.effort);
-        syncHeaderSummary();
-        scheduleSaveActiveTabConfig();
+        const chosen = els.effortSelect.value || 'Default';
+        applyActiveTabConfigPatch({ effort: chosen }, { immediate: true });
+        showToast(`Đã chọn effort: ${chosen}`);
       });
 
       els.promptInput.addEventListener('input', () => {
         autoResizeTextarea();
         updateSlashMenuFromInput();
         updateTokenDisplay();
+        syncStickySubagentUi();
         syncComposerActionState();
       });
 
@@ -5148,6 +5647,11 @@
           e.preventDefault();
           sendPrompt();
         }
+      });
+
+      els.unpinSubagentBtn.addEventListener('click', () => {
+        setStickySubagentForCurrentTab('');
+        els.promptInput.focus();
       });
 
       els.sendOrStopBtn.addEventListener('click', () => {
@@ -5963,6 +6467,7 @@ Phong cách giao diện tôi muốn: [MÔ TẢ Ý TƯỞNG GIAO DIỆN MỚI C�
       loadSubagentsFromServer();
       bootstrapTabsFromServer();
       refreshAttachmentsStats();
+      loadQuickNotifyStatus();
     })();
   </script>
 </body>

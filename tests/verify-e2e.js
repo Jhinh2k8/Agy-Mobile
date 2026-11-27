@@ -310,6 +310,14 @@ async function runPhase1StaticChecks() {
   }
   assert.ok(referencedIds.length >= 60, 'Số lượng getElementById được quét quá ít bất thường.');
   assert.deepEqual(missingIds, [], `Phát hiện getElementById không khớp id HTML: ${missingIds.join(', ')}`);
+  assert.ok(
+    !combinedJs.includes('scheduleSaveActiveTabConfig'),
+    'Phải thay thế hoàn toàn scheduleSaveActiveTabConfig cũ gây lỗi ghi đè ngược model từ tab'
+  );
+  assert.ok(
+    combinedJs.includes('applyActiveTabConfigPatch'),
+    'Phải dùng applyActiveTabConfigPatch để đồng bộ nguyên tử state + tab trước syncHeaderSummary'
+  );
   console.log(`   ✓ 100% (${referencedIds.length}/${referencedIds.length}) lời gọi getElementById khớp hoàn toàn với id trong HTML.`);
 }
 
@@ -323,6 +331,7 @@ async function runPhase2LiveE2E() {
     cwd: ROOT_DIR,
     env: {
       ...process.env,
+      POCKET_AGY_SUPERVISED: '',
       PORT: String(TEST_PORT),
       POCKET_AGY_DATA_DIR: E2E_DIR,
       POCKET_AGY_BIN: MOCK_AGY_PATH,
@@ -525,7 +534,7 @@ async function runPhase2LiveE2E() {
 
     console.log('   ✓ Giới hạn MAX_CONCURRENT_TURNS = 2 (409) & cô lập Stop theo từng Tab OK.');
 
-    // 6. Custom Models (Regex chặn injection) & Subagent (chạy one-shot không --resume)
+    // 6. Custom Models (Regex chặn injection) & Subagent (Sticky + Warm Worker Pool + phiên riêng cô lập)
     const badModel1 = await reqJson('POST', '/api/models/custom', { id: '-inject-flag' });
     assert.equal(badModel1.status, 400);
     const badModel2 = await reqJson('POST', '/api/models/custom', { id: 'bad model;rm' });
@@ -567,21 +576,109 @@ async function runPhase2LiveE2E() {
     assert.equal(subagentChat.status, 200);
     const saDone = subagentChat.events.find((e) => e.type === 'done');
     assert.equal(saDone.subagent.handle, 'auditor');
+    assert.equal(saDone.activeSubagentHandle, 'auditor', 'Gọi @subagent phải tự động ghim Sticky cho Tab');
+    assert.ok(saDone.subagentSessionId.startsWith('conv_'), 'Subagent phải có sessionId riêng để giữ ấm');
 
-    // Xác minh tiến trình Subagent KHÔNG truyền --resume <sessionId_chính> và KHÔNG ghi đè sessionId của Tab 1
-    const allInvs = fs.readFileSync(INVOCATIONS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    const lastInv = allInvs[allInvs.length - 1];
-    assert.equal(lastInv.mode, 'oneshot');
-    assert.ok(!lastInv.args.includes('--resume'), 'Subagent TUYỆT ĐỐI KHÔNG truyền --resume');
-    assert.ok(lastInv.args.includes('--add-dir'), 'Subagent vẫn phải có --add-dir');
+    // Xác minh tiến trình Subagent chạy persistent stream-json, KHÔNG truyền --resume <sessionId_chính> và KHÔNG ghi đè sessionId của Tab 1
+    const allInvs1 = fs.readFileSync(INVOCATIONS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const saInv1 = allInvs1[allInvs1.length - 1];
+    assert.equal(saInv1.mode, 'persistent', 'Subagent phải dùng persistent warm worker (không tự tắt sau 1 câu)');
+    assert.ok(!saInv1.args.includes('--resume'), 'Lượt đầu của Subagent TUYỆT ĐỐI KHÔNG truyền --resume của phiên chính');
+    assert.ok(saInv1.args.includes('--add-dir'), 'Subagent vẫn phải có --add-dir');
 
     const tab1AfterSa = await reqJson('GET', `/api/tabs?id=${encodeURIComponent(tab1Id)}`);
     assert.equal(tab1AfterSa.json.tab.sessionId, mainSessionId, 'Subagent không được làm hỏng sessionId chính của Tab');
+    assert.equal(tab1AfterSa.json.tab.activeSubagentHandle, 'auditor', 'Tab phải ghi nhớ activeSubagentHandle = auditor');
+    assert.equal(tab1AfterSa.json.tab.subagentSessions.auditor.sessionId, saDone.subagentSessionId);
+
+    // Lượt 2 trên Tab 1 KHÔNG gõ @auditor + gửi sessionId rỗng "" -> phải tự định tuyến tiếp vào @auditor VÀ tái sử dụng đúng Warm Worker PID!
+    const subagentChat2 = await collectSseEvents('POST', '/api/chat', {
+      tabId: tab1Id,
+      prompt: 'Kiểm tra tiếp phần phân quyền mà không cần gõ lại @auditor',
+      cwd: WORK_CWD,
+      sessionId: '',
+    });
+    assert.equal(subagentChat2.status, 200);
+    const saDone2 = subagentChat2.events.find((e) => e.type === 'done');
+    assert.equal(saDone2.subagent.handle, 'auditor', 'Tin nhắn tiếp theo phải tự động vào Sticky Subagent @auditor');
+    assert.equal(saDone2.reusedWorker, true, 'Lượt 2 của Subagent phải tái sử dụng Warm Worker (0ms cold start)');
+
+    const allInvs2 = fs.readFileSync(INVOCATIONS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const saInv2 = allInvs2[allInvs2.length - 1];
+    assert.equal(saInv2.pid, saInv1.pid, 'Phải dùng lại đúng PID tiến trình agy đang mở sẵn');
+
+    // Gỡ ghim bằng lệnh @off -> phản hồi tức thì, quay về phiên chính của Tab
+    const unpinChat = await collectSseEvents('POST', '/api/chat', {
+      tabId: tab1Id,
+      prompt: '@off',
+      cwd: WORK_CWD,
+    });
+    assert.equal(unpinChat.status, 200);
+    const unpinDone = unpinChat.events.find((e) => e.type === 'done');
+    assert.equal(unpinDone.activeSubagentHandle, '');
+
+    const tab1AfterUnpin = await reqJson('GET', `/api/tabs?id=${encodeURIComponent(tab1Id)}`);
+    assert.equal(tab1AfterUnpin.json.tab.activeSubagentHandle, '');
+    assert.equal(tab1AfterUnpin.json.tab.sessionId, mainSessionId, 'Phiên chính của Tab vẫn nguyên vẹn sau khi thoát Subagent');
+
+    // Kiểm tra Bug 2: Đổi model/mode/effort từ Settings (PATCH /api/tabs) -> lưu bền vững, chặn model xấu & đổi cờ --model cho lượt kế tiếp
+    const badTabModelPatch = await reqJson('PATCH', '/api/tabs', {
+      id: tab1Id,
+      model: '-bad-flag',
+    });
+    assert.equal(badTabModelPatch.status, 400, 'PATCH /api/tabs phải chặn model ID bắt đầu bằng dấu -');
+
+    const badTabModelPatch2 = await reqJson('PATCH', '/api/tabs', {
+      id: tab1Id,
+      model: 'invalid model;rm',
+    });
+    assert.equal(badTabModelPatch2.status, 400, 'PATCH /api/tabs phải chặn model ID chứa khoảng trắng / ký tự lạ');
+
+    const switchModelPatch = await reqJson('PATCH', '/api/tabs', {
+      id: tab1Id,
+      model: 'claude-sonnet-4-5',
+      mode: 'plan',
+      effort: 'high',
+    });
+    assert.equal(switchModelPatch.status, 200);
+    assert.equal(switchModelPatch.json.tab.model, 'claude-sonnet-4-5');
+    assert.equal(switchModelPatch.json.tab.mode, 'plan');
+    assert.equal(switchModelPatch.json.tab.effort, 'high');
+
+    // Gửi lượt tiếp theo trên Tab 1 (chỉ gửi tabId + prompt để xác minh server đọc đúng model từ Tab Settings + chạy --model claude-sonnet-4-5 --resume)
+    const chatAfterModelChange = await collectSseEvents('POST', '/api/chat', {
+      tabId: tab1Id,
+      prompt: 'Trả lời bằng model vừa đổi trong Settings',
+    });
+    assert.equal(chatAfterModelChange.status, 200);
+    const allInvsAfterSwitch = fs.readFileSync(INVOCATIONS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const modelSwitchInv = allInvsAfterSwitch[allInvsAfterSwitch.length - 1];
+    const mIdx = modelSwitchInv.args.indexOf('--model');
+    assert.ok(mIdx !== -1 && modelSwitchInv.args[mIdx + 1] === 'claude-sonnet-4-5', 'Phải truyền --model claude-sonnet-4-5 vào agy');
+    const effIdx = modelSwitchInv.args.indexOf('--effort');
+    assert.ok(effIdx !== -1 && modelSwitchInv.args[effIdx + 1] === 'high', 'Phải truyền --effort high vào agy');
+    const rIdx = modelSwitchInv.args.indexOf('--resume');
+    assert.ok(rIdx !== -1 && modelSwitchInv.args[rIdx + 1] === mainSessionId, 'Đổi model trên Tab vẫn phải giữ nguyên --resume phiên chính');
+
+    // Khi Subagent để model = Auto (@reviewer), nó phải kế thừa đúng model claude-sonnet-4-5 của Tab
+    const autoSaChat = await collectSseEvents('POST', '/api/chat', {
+      tabId: tab1Id,
+      prompt: '@reviewer Kiểm tra nhanh cấu hình model kế thừa',
+    });
+    assert.equal(autoSaChat.status, 200);
+    const allInvsAutoSa = fs.readFileSync(INVOCATIONS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const autoSaInv = allInvsAutoSa[allInvsAutoSa.length - 1];
+    const saModelIdx = autoSaInv.args.indexOf('--model');
+    assert.ok(
+      saModelIdx !== -1 && autoSaInv.args[saModelIdx + 1] === 'claude-sonnet-4-5',
+      'Subagent có model=Auto phải kế thừa model đã chọn trong Settings của Tab'
+    );
+    await collectSseEvents('POST', '/api/chat', { tabId: tab1Id, prompt: '@off' });
 
     await reqJson('DELETE', `/api/subagents?handle=auditor`);
     await reqJson('DELETE', `/api/models/custom?id=${encodeURIComponent('openrouter/deepseek-r1:free')}`);
 
-    console.log('   ✓ Custom Model validation & Subagent one-shot cô lập phiên OK.');
+    console.log('   ✓ Custom Model, Sticky Subagent, Warm Worker Pool & @off unpin OK.');
 
     // 7. Stream Upload File Đính kèm, chống ghi đè .agy-uploads, hủy .part khi lỗi/vượt trần & dọn dẹp
     const sampleImgBuf = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
@@ -717,6 +814,7 @@ async function runPhase3IsolatedRestartCheck() {
     cwd: ROOT_DIR,
     env: {
       ...process.env,
+      POCKET_AGY_SUPERVISED: '',
       PORT: String(restartPort),
       POCKET_AGY_DATA_DIR: restartDataDir,
     },
@@ -748,7 +846,28 @@ async function runPhase3IsolatedRestartCheck() {
     assert.ok(uiAfter, 'Server mới phải tự bật lại thành công sau khi gọi /api/server/restart');
     assert.notEqual(uiAfter.serverPid, pid1);
     spawnedNewPid = Number(uiAfter.serverPid) || 0;
-    console.log(`   ✓ Khởi động lại cô lập thành công (PID ${pid1} -> PID ${spawnedNewPid}).`);
+    // Tiến trình cha (supervisor) phải còn sống -> proot --kill-on-exit của lệnh ,web không dọn mất server mới.
+    assert.equal(firstChild.exitCode, null, 'Supervisor (tiến trình cha) phải còn sống sau restart');
+    assert.notEqual(spawnedNewPid, firstChild.pid, 'Server thật phải chạy ở tiến trình con của supervisor');
+    console.log(`   ✓ Khởi động lại cô lập thành công qua supervisor (PID ${pid1} -> PID ${spawnedNewPid}).`);
+
+    // Restart lần 2 liên tiếp vẫn phải bật lại được
+    const restartRes2 = await reqJson('POST', '/api/server/restart', {}, {}, restartUrl);
+    assert.equal(restartRes2.status, 200);
+    let uiAfter2 = null;
+    for (let i = 0; i < 40; i++) {
+      await sleep(200);
+      try {
+        const probe = await reqJson('GET', '/api/ui', null, {}, restartUrl);
+        if (probe.status === 200 && probe.json && probe.json.serverBootId !== uiAfter.serverBootId) {
+          uiAfter2 = probe.json;
+          break;
+        }
+      } catch {}
+    }
+    assert.ok(uiAfter2, 'Restart lần 2 liên tiếp phải bật lại thành công');
+    spawnedNewPid = Number(uiAfter2.serverPid) || spawnedNewPid;
+    console.log(`   ✓ Restart liên tiếp lần 2 OK (PID -> ${spawnedNewPid}).`);
   } finally {
     try {
       firstChild.kill('SIGTERM');
@@ -758,7 +877,10 @@ async function runPhase3IsolatedRestartCheck() {
         process.kill(spawnedNewPid, 'SIGTERM');
       } catch {}
     }
-    const pidFromFile = Number(fs.readFileSync(path.join(restartDataDir, 'server.pid'), 'utf8').trim() || 0);
+    let pidFromFile = 0;
+    try {
+      pidFromFile = Number(fs.readFileSync(path.join(restartDataDir, 'server.pid'), 'utf8').trim() || 0);
+    } catch {}
     if (pidFromFile > 0 && pidFromFile !== spawnedNewPid) {
       try {
         process.kill(pidFromFile, 'SIGTERM');
