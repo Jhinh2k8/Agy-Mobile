@@ -589,6 +589,43 @@ async function runPhase2LiveE2E() {
     assert.deepEqual(afterFree.json.slots, { heavy: { used: 0, max: 2 }, light: { used: 0, max: 2 } });
     console.log('   ✓ Slot theo hạng 2 mạnh + 2 nhẹ (low/medium nhẹ, high/xhigh/Auto mạnh), hết slot báo full OK.');
 
+    // 5c. Bấm Dừng xong server tự dựng lại worker ấm -> tin nhắn kế tiếp không phải khởi động lại model
+    const rewarmTabA = (await reqJson('POST', '/api/tabs', { cwd: WORK_CWD })).json.tab.id;
+    await collectSseEvents('POST', '/api/chat', { tabId: rewarmTabA, prompt: 'Mở đầu phiên', cwd: WORK_CWD });
+    const sessionBeforeStop = (await reqJson('GET', `/api/tabs?id=${encodeURIComponent(rewarmTabA)}`)).json.tab.sessionId;
+    assert.ok(sessionBeforeStop.startsWith('conv_'), 'Tab phải có sessionId trước khi Dừng');
+
+    const pStopA = collectSseEvents('POST', '/api/chat', { tabId: rewarmTabA, prompt: '[SLOW_3000MS] sẽ bị dừng', cwd: WORK_CWD });
+    await sleep(400);
+    await reqJson('POST', '/api/stop', { tabId: rewarmTabA });
+    await pStopA;
+    await sleep(1200);
+    const afterStopA = await collectSseEvents('POST', '/api/chat', { tabId: rewarmTabA, prompt: 'Tin nhắn ngay sau khi Dừng', cwd: WORK_CWD });
+    const afterStopADone = afterStopA.events.find((e) => e.type === 'done');
+    assert.equal(afterStopADone.reusedWorker, true, 'Sau khi Dừng, worker ấm (--resume) phải được dựng lại sẵn cho Tab đã có phiên');
+    const sessionAfterStop = (await reqJson('GET', `/api/tabs?id=${encodeURIComponent(rewarmTabA)}`)).json.tab.sessionId;
+    assert.equal(sessionAfterStop, sessionBeforeStop, 'Phiên của Tab phải giữ nguyên sau khi Dừng rồi chat tiếp');
+
+    // Tab mới tinh: gửi xong hủy ngay (chưa có phiên) vẫn phải có worker sẵn cho tin kế tiếp
+    const rewarmTabB = (await reqJson('POST', '/api/tabs', { cwd: WORK_CWD })).json.tab.id;
+    const pStopB = collectSseEvents('POST', '/api/chat', { tabId: rewarmTabB, prompt: '[SLOW_3000MS] hủy ngay', cwd: WORK_CWD });
+    await sleep(300);
+    await reqJson('POST', '/api/stop', { tabId: rewarmTabB });
+    await pStopB;
+    await sleep(1200);
+    const afterStopB = await collectSseEvents('POST', '/api/chat', { tabId: rewarmTabB, prompt: 'Gửi lại sau khi hủy', cwd: WORK_CWD });
+    const afterStopBDone = afterStopB.events.find((e) => e.type === 'done');
+    assert.equal(afterStopBDone.reusedWorker, true, 'Hủy ngay sau khi gửi (chưa có phiên) vẫn phải dựng lại worker ấm cho Tab');
+
+    // Xóa Tab / không chạy nền vô ích: Dừng rồi xóa Tab thì không được dựng worker mới
+    const rewarmTabC = (await reqJson('POST', '/api/tabs', { cwd: WORK_CWD })).json.tab.id;
+    const pStopC = collectSseEvents('POST', '/api/chat', { tabId: rewarmTabC, prompt: '[SLOW_3000MS] dừng rồi xóa', cwd: WORK_CWD });
+    await sleep(300);
+    await reqJson('POST', '/api/stop', { tabId: rewarmTabC });
+    await reqJson('DELETE', `/api/tabs?id=${encodeURIComponent(rewarmTabC)}`);
+    await pStopC;
+    console.log('   ✓ Dừng xong tự dựng lại worker ấm (có phiên / chưa có phiên), chat tiếp không cold start OK.');
+
     // 6. Custom Models (Regex chặn injection) & Subagent (Sticky + Warm Worker Pool + phiên riêng cô lập)
     const badModel1 = await reqJson('POST', '/api/models/custom', { id: '-inject-flag' });
     assert.equal(badModel1.status, 400);

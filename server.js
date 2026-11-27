@@ -861,6 +861,74 @@ function reserveWarmWorkerSlot(tier) {
 }
 
 /**
+ * Sau khi người dùng bấm Dừng, worker bị giết (agy không có lệnh ngắt lượt mà giữ tiến trình sống).
+ * Dựng ngay một worker thay thế cùng cấu hình (--resume đúng phiên đã lưu của Tab/Subagent) chạy nền,
+ * để tin nhắn kế tiếp không phải khởi động lại model từ đầu.
+ */
+function scheduleRewarmAfterStop(worker, turnRecord) {
+  if (!worker || !worker.child || !worker.tabId) return;
+  const slot = {
+    tabId: worker.tabId,
+    subagentHandle: worker.subagentHandle || '',
+    cwd: worker.cwd,
+    model: worker.model,
+    mode: worker.mode,
+    effort: worker.effort,
+  };
+  const { child } = worker;
+  let fired = false;
+
+  const go = async () => {
+    if (fired) return;
+    fired = true;
+    try {
+      // Chờ lượt vừa dừng lưu xong (để biết sessionId của Tab) tối đa 1.5s
+      if (turnRecord && turnRecord.persistencePromise) {
+        await Promise.race([
+          Promise.resolve(turnRecord.persistencePromise).catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, 1500).unref()),
+        ]);
+      }
+      rewarmWorkerForSlot(slot);
+    } catch (err) {
+      console.warn(`[Pocket AGY] Không dựng lại được worker sau khi Dừng: ${err.message}`);
+    }
+  };
+
+  if (child.exitCode !== null || child.signalCode !== null) {
+    setImmediate(go);
+  } else {
+    child.once('close', go);
+    setTimeout(go, 4000).unref();
+  }
+}
+
+function rewarmWorkerForSlot({ tabId, subagentHandle, cwd, model, mode, effort }) {
+  const tabMeta = tabsStore.getTabMeta(tabId);
+  if (!tabMeta) return false; // Tab đã bị xóa
+
+  const running = turnsByTabId.get(tabId);
+  if (pendingChatSetups.has(tabId) || (running && !running.completed)) return false; // người dùng đã gửi tin mới
+  if (persistentWorkers.some((w) => w.tabId === tabId && (w.subagentHandle || '') === subagentHandle)) return false;
+
+  let sessionId = '';
+  if (subagentHandle) {
+    const entry = tabMeta.subagentSessions && typeof tabMeta.subagentSessions === 'object'
+      ? tabMeta.subagentSessions[subagentHandle]
+      : null;
+    sessionId = entry && typeof entry.sessionId === 'string' ? entry.sessionId.trim() : '';
+  } else {
+    sessionId = typeof tabMeta.sessionId === 'string' ? tabMeta.sessionId.trim() : '';
+  }
+
+  if (!reserveWarmWorkerSlot(getModelTier(model, effort))) return false;
+
+  const fresh = createPersistentWorker({ tabId, subagentHandle, cwd, model, mode, effort, sessionId });
+  refreshWorkerIdleTimer(fresh);
+  return true;
+}
+
+/**
  * Dừng đúng một lượt chạy cụ thể (cô lập tuyệt đối: đóng/dừng Tab B không giết tiến trình của Tab A)
  */
 function stopSingleTurn(turnRecord, reason = 'user_stop') {
@@ -2170,6 +2238,7 @@ function createPersistentWorker({ tabId, subagentHandle = '', cwd, model, mode, 
     mode,
     effort,
     tier: getModelTier(model, effort),
+    unusedNewSession: !sessionId, // worker mới tinh, chưa phục vụ lượt nào và chưa gắn phiên -> có thể nhận tin nhắn đầu của phiên mới
     sessionId: sessionId || '',
     lastUsedAt: Date.now(),
     initInfo: null,
@@ -2298,12 +2367,17 @@ function createPersistentWorker({ tabId, subagentHandle = '', cwd, model, mode, 
   return worker;
 }
 
-function canReusePersistentWorker(worker, { subagentHandle = '', cwd, model, mode, effort, sessionId }) {
+function canReusePersistentWorker(worker, { tabId = '', subagentHandle = '', cwd, model, mode, effort, sessionId }) {
   if (!worker || worker.currentTurn) return false;
   const { child } = worker;
   if (!child || child.exitCode !== null || child.signalCode !== null) return false;
   if (!child.stdin || child.stdin.destroyed || !child.stdin.writable) return false;
-  if (!sessionId || !worker.sessionId || worker.sessionId !== sessionId) return false;
+  if (sessionId) {
+    if (!worker.sessionId || worker.sessionId !== sessionId) return false;
+  } else if (!(worker.unusedNewSession && tabId && worker.tabId === tabId)) {
+    // Chưa có phiên: chỉ tái dùng worker mới tinh được dựng sẵn cho đúng Tab này
+    return false;
+  }
   if ((worker.subagentHandle || '') !== (subagentHandle || '')) return false;
 
   return (
@@ -3093,7 +3167,11 @@ async function handlePostChat(req, res) {
 
     turnRecord.cancelExecution = (reason) => {
       turn.stoppedByUser = true;
-      return destroySingleWorker(worker, reason);
+      const destroyed = destroySingleWorker(worker, reason);
+      if (destroyed && reason === 'user_stop') {
+        scheduleRewarmAfterStop(worker, turnRecord);
+      }
+      return destroyed;
     };
 
     const triggerSeamlessFallback = (reasonText) => {
@@ -3218,6 +3296,7 @@ async function handlePostChat(req, res) {
     };
 
     worker.currentTurn = turn;
+    worker.unusedNewSession = false;
 
     emitTurnEvent(turnRecord, {
       type: 'status',
