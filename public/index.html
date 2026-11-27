@@ -1,0 +1,2245 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f131a" />
+  <title>Pocket AGY</title>
+  <script src="/marked.min.js"></script>
+  <style>
+    :root {
+      --bg-app: #0f131a;
+      --bg-surface: #161b25;
+      --bg-elevated: #1e2533;
+      --bg-input: #141923;
+      --bg-user: #1d3557;
+      --bg-code: #0b0e14;
+      --border: #273042;
+      --border-subtle: #1f2736;
+      --text-main: #e4e9f2;
+      --text-muted: #8f9bb3;
+      --text-dim: #647087;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --danger: #dc2626;
+      --danger-hover: #b91c1c;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-top: env(safe-area-inset-top, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-app);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.55;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: 760px;
+      height: 100%;
+      height: 100dvh;
+      margin: 0 auto;
+      background: var(--bg-app);
+    }
+
+    /* ===== TOP HEADER & COLLAPSIBLE SETTINGS ===== */
+    .top-bar {
+      flex-shrink: 0;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      padding-top: var(--safe-top);
+      z-index: 20;
+    }
+
+    .top-bar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      min-height: 50px;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+      cursor: pointer;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--success);
+      flex-shrink: 0;
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .status-dot.busy {
+      background: var(--warning);
+      box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.2);
+      animation: pulse 1.2s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+    }
+
+    .session-pill {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      white-space: nowrap;
+    }
+
+    .summary-line {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+      min-height: 36px;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-ghost {
+      background: transparent;
+    }
+
+    .btn-new-session {
+      border-color: rgba(59, 130, 246, 0.35);
+      color: #93c5fd;
+    }
+
+    .settings-panel {
+      display: none;
+      padding: 10px 12px 12px;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      max-height: 62dvh;
+      overflow-y: auto;
+    }
+
+    .settings-panel.open {
+      display: block;
+    }
+
+    .field-group {
+      margin-bottom: 10px;
+    }
+
+    .field-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .input-control, .select-control {
+      width: 100%;
+      background: var(--bg-input);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 9px 10px;
+      font-size: 16px; /* >=16px ngăn Chrome/iOS tự zoom khi chạm */
+      outline: none;
+      min-height: 40px;
+    }
+
+    .input-control:focus, .select-control:focus {
+      border-color: var(--accent);
+    }
+
+    .cwd-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .chip {
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .chip.active, .chip:active {
+      background: rgba(59, 130, 246, 0.18);
+      color: #bfdbfe;
+      border-color: rgba(59, 130, 246, 0.5);
+    }
+
+    .model-row {
+      display: flex;
+      gap: 6px;
+      align-items: stretch;
+    }
+
+    .model-row .select-control {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .btn-icon {
+      min-width: 42px;
+      padding: 0 10px;
+      font-size: 16px;
+    }
+
+    .spinning {
+      display: inline-block;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .settings-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* ===== MAIN CHAT AREA ===== */
+    .chat-viewport {
+      position: relative;
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 14px 12px 18px;
+      scroll-behavior: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      min-height: 60%;
+      padding: 24px 16px;
+      color: var(--text-muted);
+    }
+
+    .empty-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      margin-bottom: 12px;
+    }
+
+    .empty-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-main);
+      margin: 0 0 6px;
+    }
+
+    .empty-desc {
+      font-size: 13px;
+      color: var(--text-muted);
+      max-width: 310px;
+      margin: 0;
+    }
+
+    .msg-item {
+      margin-bottom: 14px;
+      display: flex;
+      flex-direction: column;
+      max-width: 100%;
+    }
+
+    .msg-item.user {
+      align-items: flex-end;
+    }
+
+    .msg-item.assistant {
+      align-items: stretch;
+    }
+
+    .user-bubble {
+      max-width: 88%;
+      background: var(--bg-user);
+      color: #f1f5f9;
+      padding: 10px 13px;
+      border-radius: var(--radius-lg) var(--radius-lg) 4px var(--radius-lg);
+      border: 1px solid rgba(96, 165, 250, 0.22);
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 15px;
+    }
+
+    .assistant-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 10px 12px;
+      max-width: 100%;
+      overflow: hidden;
+    }
+
+    /* ===== DÒNG TRẠNG THÁI CHỜ TRỰC TIẾP NGAY DƯỚI KHUNG CHAT ĐANG TRẢ LỜI ===== */
+    .live-status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 6px;
+      padding: 6px 11px;
+      border-radius: var(--radius-sm);
+      background: rgba(30, 37, 51, 0.72);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .live-status-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .live-status-spinner {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 2px solid rgba(148, 163, 184, 0.28);
+      border-top-color: var(--warning);
+      flex-shrink: 0;
+      animation: spin 0.75s linear infinite;
+    }
+
+    .live-status-bar[data-phase="thinking"] .live-status-spinner {
+      border-top-color: #a78bfa;
+    }
+
+    .live-status-bar[data-phase="writing"] .live-status-spinner {
+      border-top-color: var(--success);
+    }
+
+    .live-status-label {
+      color: var(--text-main);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .live-warm-badge {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+      white-space: nowrap;
+      flex-shrink: 0;
+      display: none;
+    }
+
+    .live-warm-badge.visible {
+      display: inline-block;
+    }
+
+    .live-status-timer {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      color: #93c5fd;
+      background: rgba(15, 19, 26, 0.65);
+      border: 1px solid var(--border-subtle);
+      padding: 1px 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+
+    /* ===== COLLAPSIBLE LOGS (<details>) ===== */
+    details.agent-logs {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      margin-bottom: 10px;
+      overflow: hidden;
+      font-size: 12.5px;
+    }
+
+    details.agent-logs:last-child {
+      margin-bottom: 0;
+    }
+
+    details.agent-logs > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 7px 10px;
+      color: var(--text-muted);
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      user-select: none;
+    }
+
+    details.agent-logs > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.agent-logs > summary::after {
+      content: "▸";
+      font-size: 12px;
+      color: var(--text-dim);
+      transition: transform 0.15s ease;
+    }
+
+    details.agent-logs[open] > summary::after {
+      transform: rotate(90deg);
+    }
+
+    details.agent-logs[open] > summary {
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .log-entries {
+      padding: 8px 10px;
+      max-height: 240px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .log-row {
+      padding: 5px 7px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.025);
+      border-left: 2px solid var(--border);
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+
+    .log-row.active {
+      border-left-color: var(--warning);
+    }
+
+    .log-row.done {
+      border-left-color: var(--success);
+    }
+
+    .log-row.error {
+      border-left-color: var(--danger);
+      color: #fca5a5;
+    }
+
+    /* ===== MARKDOWN STYLING ===== */
+    .md-body {
+      color: var(--text-main);
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .md-body > *:first-child {
+      margin-top: 0;
+    }
+
+    .md-body > *:last-child {
+      margin-bottom: 0;
+    }
+
+    .md-body p {
+      margin: 0 0 10px;
+    }
+
+    .md-body h1, .md-body h2, .md-body h3, .md-body h4 {
+      margin: 14px 0 8px;
+      line-height: 1.3;
+      color: #f8fafc;
+    }
+
+    .md-body h1 { font-size: 1.25em; }
+    .md-body h2 { font-size: 1.15em; }
+    .md-body h3 { font-size: 1.06em; }
+
+    .md-body ul, .md-body ol {
+      margin: 0 0 10px;
+      padding-left: 20px;
+    }
+
+    .md-body li {
+      margin-bottom: 4px;
+    }
+
+    .md-body a {
+      color: #60a5fa;
+      text-decoration: underline;
+    }
+
+    .md-body code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      background: rgba(148, 163, 184, 0.14);
+      padding: 2px 5px;
+      border-radius: 5px;
+      color: #e2e8f0;
+    }
+
+    .code-block-wrap {
+      margin: 10px 0;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg-code);
+      overflow: hidden;
+    }
+
+    .code-block-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 10px;
+      background: #121722;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .copy-code-btn {
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+
+    .copy-code-btn.copied {
+      border-color: var(--success);
+      color: #6ee7b7;
+    }
+
+    .code-block-wrap pre {
+      margin: 0;
+      padding: 10px 12px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .code-block-wrap pre code {
+      background: transparent;
+      padding: 0;
+      border-radius: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre;
+      color: #e5e7eb;
+    }
+
+    .md-body blockquote {
+      margin: 8px 0;
+      padding: 6px 12px;
+      border-left: 3px solid var(--accent);
+      background: rgba(59, 130, 246, 0.07);
+      color: #cbd5e1;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .md-body table {
+      display: block;
+      width: 100%;
+      overflow-x: auto;
+      border-collapse: collapse;
+      margin: 10px 0;
+      font-size: 13.5px;
+    }
+
+    .md-body th, .md-body td {
+      border: 1px solid var(--border);
+      padding: 6px 9px;
+      text-align: left;
+    }
+
+    .md-body th {
+      background: var(--bg-elevated);
+    }
+
+    .msg-notice {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      background: rgba(220, 38, 38, 0.12);
+      color: #fecaca;
+    }
+
+    .msg-meta {
+      margin-top: 8px;
+      font-size: 11.5px;
+      color: var(--text-dim);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .typing-cursor {
+      display: inline-block;
+      width: 7px;
+      height: 14px;
+      background: var(--accent);
+      vertical-align: text-bottom;
+      margin-left: 3px;
+      border-radius: 2px;
+      animation: pulse 0.9s infinite;
+    }
+
+    .scroll-bottom-fab {
+      position: fixed;
+      right: 16px;
+      bottom: calc(130px + var(--safe-bottom));
+      z-index: 15;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: rgba(30, 37, 51, 0.92);
+      color: var(--text-main);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    .scroll-bottom-fab.visible {
+      display: flex;
+    }
+
+    /* ===== BOTTOM COMPOSER & QUICK PROMPTS ===== */
+    .bottom-dock {
+      flex-shrink: 0;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border);
+      padding: 8px 10px calc(10px + var(--safe-bottom));
+      z-index: 20;
+    }
+
+    .quick-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .quick-bar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .quick-pill-wrap {
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .quick-pill {
+      background: transparent;
+      border: none;
+      color: var(--text-main);
+      padding: 5px 11px;
+      font-size: 12.5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .quick-pill:active {
+      background: rgba(59, 130, 246, 0.2);
+    }
+
+    .quick-del {
+      display: none;
+      border: none;
+      border-left: 1px solid var(--border);
+      background: rgba(220, 38, 38, 0.18);
+      color: #fca5a5;
+      padding: 5px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .quick-bar.editing .quick-del {
+      display: inline-block;
+    }
+
+    .quick-manage-btn {
+      flex-shrink: 0;
+      border: 1px dashed var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .composer-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .prompt-input {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg-input);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 16px; /* Ngăn auto-zoom trên điện thoại */
+      line-height: 1.45;
+      font-family: inherit;
+      resize: none;
+      max-height: 136px;
+      overflow-y: auto;
+      outline: none;
+    }
+
+    .prompt-input:focus {
+      border-color: var(--accent);
+    }
+
+    .action-btn {
+      flex-shrink: 0;
+      height: 44px;
+      min-width: 68px;
+      padding: 0 14px;
+      border: none;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #ffffff;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: background 0.15s ease, transform 0.08s ease;
+    }
+
+    .action-btn:active {
+      transform: scale(0.96);
+    }
+
+    .action-btn.send {
+      background: var(--accent);
+    }
+
+    .action-btn.send:hover {
+      background: var(--accent-hover);
+    }
+
+    .action-btn.send:disabled {
+      background: #2b364a;
+      color: var(--text-dim);
+      cursor: not-allowed;
+    }
+
+    .action-btn.stop {
+      background: var(--danger);
+    }
+
+    .action-btn.stop:hover {
+      background: var(--danger-hover);
+    }
+
+    .toast {
+      position: fixed;
+      top: calc(58px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      z-index: 50;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Thanh cài đặt trên cùng (thu gọn được) -->
+    <header class="top-bar">
+      <div class="top-bar-header">
+        <div class="brand-group" id="toggleSettingsArea" title="Chạm để đóng/mở cài đặt">
+          <span class="status-dot" id="statusDot"></span>
+          <div class="brand-text">
+            <div class="brand-title-row">
+              <span class="brand-title">Pocket AGY</span>
+              <span class="session-pill" id="sessionBadge">Phiên mới</span>
+            </div>
+            <div class="summary-line" id="summaryLine">/root/pocket-agy · plan · Auto</div>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn btn-new-session" id="newSessionTopBtn" title="Tạo phiên hội thoại mới">
+            + Phiên mới
+          </button>
+          <button type="button" class="btn btn-ghost" id="toggleSettingsBtn" aria-expanded="false">
+            ⚙️ <span id="settingsChevron">▾</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-panel" id="settingsPanel">
+        <div class="field-group">
+          <label class="field-label" for="cwdInput">Thư mục làm việc (cwd)</label>
+          <input
+            type="text"
+            id="cwdInput"
+            class="input-control"
+            value="/root/pocket-agy"
+            placeholder="/root/pocket-agy"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <div class="cwd-chips" id="cwdChips">
+            <button type="button" class="chip" data-cwd="/root/pocket-agy">/root/pocket-agy</button>
+            <button type="button" class="chip" data-cwd="/sdcard/agy-work">/sdcard/agy-work</button>
+            <button type="button" class="chip" data-cwd="/sdcard/Download">/sdcard/Download</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="modelSelect">Model</label>
+          <div class="model-row">
+            <select id="modelSelect" class="select-control">
+              <option value="Auto">Auto (Mặc định)</option>
+            </select>
+            <button type="button" class="btn btn-icon" id="refreshModelsBtn" title="Làm mới danh sách model">
+              <span id="refreshIcon">↻</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field-group settings-grid-2">
+          <div>
+            <label class="field-label" for="modeSelect">Mode</label>
+            <select id="modeSelect" class="select-control">
+              <option value="plan">plan</option>
+              <option value="accept-edits">accept-edits</option>
+              <option value="auto">auto</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="effortSelect">Effort</label>
+            <select id="effortSelect" class="select-control">
+              <option value="Default">Default</option>
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+              <option value="xhigh">xhigh</option>
+              <option value="max">max</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <button type="button" class="btn btn-new-session" id="newSessionPanelBtn" style="width: 100%;">
+            🗑️ Xóa phiên &amp; bắt đầu Phiên mới
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Khung chat chính -->
+    <main class="chat-viewport" id="chatViewport">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">⚡</div>
+        <h2 class="empty-title">Sẵn sàng điều khiển AGY</h2>
+        <p class="empty-desc">
+          Chọn thư mục, chế độ ở thanh trên hoặc chạm nút lệnh nhanh bên dưới để bắt đầu.
+        </p>
+      </div>
+      <div id="messagesList"></div>
+    </main>
+
+    <button type="button" class="scroll-bottom-fab" id="scrollBottomBtn" title="Cuộn xuống cuối">↓</button>
+
+    <!-- Khu vực nhập lệnh dưới cùng -->
+    <footer class="bottom-dock">
+      <div class="quick-bar" id="quickBar"></div>
+      <div class="composer-row">
+        <textarea
+          id="promptInput"
+          class="prompt-input"
+          rows="1"
+          placeholder="Nhập yêu cầu cho AGY..."
+        ></textarea>
+        <button type="button" id="sendOrStopBtn" class="action-btn send">Gửi</button>
+      </div>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEYS = {
+        cwd: 'pocket_agy_cwd',
+        model: 'pocket_agy_model',
+        modelsList: 'pocket_agy_models_list',
+        mode: 'pocket_agy_mode',
+        effort: 'pocket_agy_effort',
+        sessionId: 'pocket_agy_session_id',
+        quickPrompts: 'pocket_agy_quick_prompts',
+        messages: 'pocket_agy_messages',
+      };
+
+      const DEFAULT_MODELS = [{ id: 'Auto', label: 'Auto (Mặc định)' }];
+
+      const DEFAULT_QUICK_PROMPTS = [
+        'Tóm tắt cấu trúc dự án này',
+        'Kiểm tra git status và git diff',
+        'Tìm lỗi tiềm ẩn và đề xuất cách sửa',
+        'Chạy test và giải thích kết quả',
+        'Tiếp tục',
+      ];
+
+      // ===== Cấu hình Marked an toàn chống XSS & hỗ trợ nút Copy trên khối code =====
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      if (window.marked) {
+        const renderer = new window.marked.Renderer();
+
+        renderer.html = function (token) {
+          const raw = typeof token === 'string' ? token : (token && token.text) || '';
+          return escapeHtml(raw);
+        };
+
+        renderer.link = function (tokenOrHref, titleArg, textArg) {
+          let href = '';
+          let text = '';
+          if (tokenOrHref && typeof tokenOrHref === 'object') {
+            href = tokenOrHref.href || '';
+            text = this.parser ? this.parser.parseInline(tokenOrHref.tokens || []) : escapeHtml(tokenOrHref.text || '');
+          } else {
+            href = tokenOrHref || '';
+            text = textArg || '';
+          }
+          const safeHref = /^(https?:|mailto:|#)/i.test(href.trim()) ? escapeHtml(href.trim()) : '#';
+          return '<a href="' + safeHref + '" target="_blank" rel="noopener noreferrer">' + text + '</a>';
+        };
+
+        renderer.code = function (tokenOrCode, infostring) {
+          let codeText = '';
+          let lang = '';
+          if (tokenOrCode && typeof tokenOrCode === 'object') {
+            codeText = tokenOrCode.text || '';
+            lang = (tokenOrCode.lang || '').trim().split(/\s+/)[0];
+          } else {
+            codeText = tokenOrCode || '';
+            lang = (infostring || '').trim().split(/\s+/)[0];
+          }
+          const langLabel = escapeHtml(lang || 'code');
+          return (
+            '<div class="code-block-wrap">' +
+              '<div class="code-block-bar">' +
+                '<span>' + langLabel + '</span>' +
+                '<button type="button" class="copy-code-btn">Copy</button>' +
+              '</div>' +
+              '<pre><code>' + escapeHtml(codeText) + '</code></pre>' +
+            '</div>'
+          );
+        };
+
+        window.marked.setOptions({
+          renderer,
+          gfm: true,
+          breaks: true,
+        });
+      }
+
+      function renderMarkdownSafe(mdText) {
+        if (!mdText) return '';
+        if (window.marked && typeof window.marked.parse === 'function') {
+          try {
+            return window.marked.parse(mdText);
+          } catch {
+            // Fallback bên dưới nếu marked gặp lỗi
+          }
+        }
+        return '<p>' + escapeHtml(mdText).replace(/\n/g, '<br/>') + '</p>';
+      }
+
+      // ===== Phần tử DOM =====
+      const els = {
+        statusDot: document.getElementById('statusDot'),
+        sessionBadge: document.getElementById('sessionBadge'),
+        summaryLine: document.getElementById('summaryLine'),
+        toggleSettingsArea: document.getElementById('toggleSettingsArea'),
+        toggleSettingsBtn: document.getElementById('toggleSettingsBtn'),
+        settingsChevron: document.getElementById('settingsChevron'),
+        settingsPanel: document.getElementById('settingsPanel'),
+        newSessionTopBtn: document.getElementById('newSessionTopBtn'),
+        newSessionPanelBtn: document.getElementById('newSessionPanelBtn'),
+        cwdInput: document.getElementById('cwdInput'),
+        cwdChips: document.getElementById('cwdChips'),
+        modelSelect: document.getElementById('modelSelect'),
+        refreshModelsBtn: document.getElementById('refreshModelsBtn'),
+        refreshIcon: document.getElementById('refreshIcon'),
+        modeSelect: document.getElementById('modeSelect'),
+        effortSelect: document.getElementById('effortSelect'),
+        chatViewport: document.getElementById('chatViewport'),
+        emptyState: document.getElementById('emptyState'),
+        messagesList: document.getElementById('messagesList'),
+        scrollBottomBtn: document.getElementById('scrollBottomBtn'),
+        quickBar: document.getElementById('quickBar'),
+        promptInput: document.getElementById('promptInput'),
+        sendOrStopBtn: document.getElementById('sendOrStopBtn'),
+        toast: document.getElementById('toast'),
+      };
+
+      // ===== Trạng thái ứng dụng =====
+      const state = {
+        cwd: localStorage.getItem(STORAGE_KEYS.cwd) || '/root/pocket-agy',
+        model: localStorage.getItem(STORAGE_KEYS.model) || 'Auto',
+        mode: localStorage.getItem(STORAGE_KEYS.mode) || 'plan',
+        effort: localStorage.getItem(STORAGE_KEYS.effort) || 'Default',
+        sessionId: localStorage.getItem(STORAGE_KEYS.sessionId) || '',
+        quickPrompts: loadQuickPrompts(),
+        editingQuickPrompts: false,
+        isStreaming: false,
+        abortController: null,
+        stickToBottom: true,
+        historyRecords: loadSavedMessages(),
+      };
+
+      function loadQuickPrompts() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEYS.quickPrompts);
+          if (!raw) return DEFAULT_QUICK_PROMPTS.slice();
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed.filter((x) => typeof x === 'string' && x.trim());
+          }
+        } catch {
+          // ignore
+        }
+        return DEFAULT_QUICK_PROMPTS.slice();
+      }
+
+      function saveQuickPrompts() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.quickPrompts, JSON.stringify(state.quickPrompts));
+        } catch {
+          // ignore
+        }
+      }
+
+      function loadSavedMessages() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEYS.messages);
+          if (!raw) return [];
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed.slice(-30) : [];
+        } catch {
+          return [];
+        }
+      }
+
+      function persistMessagesSnapshot() {
+        try {
+          const trimmed = state.historyRecords.slice(-24).map((m) => ({
+            role: m.role,
+            text: (m.text || '').slice(0, 24000),
+            logs: Array.isArray(m.logs) ? m.logs.slice(-40) : [],
+            notice: m.notice || '',
+            meta: m.meta || '',
+          }));
+          localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(trimmed));
+        } catch {
+          try {
+            localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(state.historyRecords.slice(-6)));
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        els.toast.textContent = msg;
+        els.toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2000);
+      }
+
+      // ===== Đồng bộ Header & Cài đặt =====
+      function syncHeaderSummary() {
+        if (state.sessionId) {
+          els.sessionBadge.textContent = '#' + state.sessionId.slice(0, 8);
+          els.sessionBadge.title = 'Session ID: ' + state.sessionId;
+        } else {
+          els.sessionBadge.textContent = 'Phiên mới';
+          els.sessionBadge.title = 'Chưa có phiên';
+        }
+
+        const shortCwd = state.cwd.length > 24 ? '…' + state.cwd.slice(-22) : state.cwd;
+        const modelLabel = state.model === 'Auto' ? 'Auto' : state.model;
+        const effortPart = state.effort !== 'Default' ? ' · ' + state.effort : '';
+        els.summaryLine.textContent = `${shortCwd} · ${state.mode} · ${modelLabel}${effortPart}`;
+
+        const chips = els.cwdChips.querySelectorAll('.chip');
+        chips.forEach((chip) => {
+          chip.classList.toggle('active', chip.dataset.cwd === state.cwd);
+        });
+      }
+
+      function setStreamingUi(streaming) {
+        state.isStreaming = streaming;
+        els.statusDot.classList.toggle('busy', streaming);
+
+        if (streaming) {
+          els.sendOrStopBtn.className = 'action-btn stop';
+          els.sendOrStopBtn.textContent = 'Dừng';
+          els.sendOrStopBtn.disabled = false;
+        } else {
+          els.sendOrStopBtn.className = 'action-btn send';
+          els.sendOrStopBtn.textContent = 'Gửi';
+          els.sendOrStopBtn.disabled = !els.promptInput.value.trim();
+        }
+      }
+
+      function toggleSettings(forceState) {
+        const nextOpen = typeof forceState === 'boolean'
+          ? forceState
+          : !els.settingsPanel.classList.contains('open');
+        els.settingsPanel.classList.toggle('open', nextOpen);
+        els.toggleSettingsBtn.setAttribute('aria-expanded', String(nextOpen));
+        els.settingsChevron.textContent = nextOpen ? '▴' : '▾';
+      }
+
+      function updateSessionId(newId) {
+        if (!newId || typeof newId !== 'string') return;
+        state.sessionId = newId;
+        localStorage.setItem(STORAGE_KEYS.sessionId, newId);
+        syncHeaderSummary();
+      }
+
+      async function resetSession() {
+        if (state.isStreaming) {
+          await stopCurrentRun();
+        } else {
+          fetch('/api/reset', { method: 'POST' }).catch(() => {});
+        }
+        state.sessionId = '';
+        state.historyRecords = [];
+        localStorage.removeItem(STORAGE_KEYS.sessionId);
+        localStorage.removeItem(STORAGE_KEYS.messages);
+        els.messagesList.innerHTML = '';
+        els.emptyState.style.display = 'flex';
+        syncHeaderSummary();
+        showToast('Đã tạo phiên mới');
+      }
+
+      // ===== Nạp danh sách Models tức thì từ localStorage & cập nhật ngầm =====
+      function renderModelOptions(modelsArray) {
+        const list = Array.isArray(modelsArray) && modelsArray.length > 0
+          ? modelsArray
+          : DEFAULT_MODELS;
+
+        els.modelSelect.innerHTML = '';
+        let foundSaved = false;
+        for (const item of list) {
+          if (!item || typeof item.id !== 'string') continue;
+          const opt = document.createElement('option');
+          opt.value = item.id;
+          opt.textContent = item.id === 'Auto' ? item.label : `${item.label} (${item.id})`;
+          if (item.id === state.model) foundSaved = true;
+          els.modelSelect.appendChild(opt);
+        }
+
+        if (!foundSaved && state.model) {
+          const customOpt = document.createElement('option');
+          customOpt.value = state.model;
+          customOpt.textContent = state.model;
+          els.modelSelect.appendChild(customOpt);
+        }
+
+        els.modelSelect.value = state.model;
+      }
+
+      function restoreCachedModelsSync() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEYS.modelsList);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              renderModelOptions(parsed);
+              return;
+            }
+          }
+        } catch {
+          // ignore
+        }
+        renderModelOptions(DEFAULT_MODELS);
+      }
+
+      async function loadModels(forceRefresh = false) {
+        if (forceRefresh) {
+          els.refreshModelsBtn.disabled = true;
+        }
+        els.refreshIcon.classList.add('spinning');
+        try {
+          const url = forceRefresh ? '/api/models?refresh=1' : '/api/models';
+          const res = await fetch(url);
+          const data = await res.json();
+          const list = Array.isArray(data.models) && data.models.length > 0
+            ? data.models
+            : DEFAULT_MODELS;
+
+          renderModelOptions(list);
+          try {
+            localStorage.setItem(STORAGE_KEYS.modelsList, JSON.stringify(list));
+          } catch {
+            // ignore
+          }
+
+          if (forceRefresh) {
+            showToast(res.ok ? 'Đã làm mới danh sách model' : (data.error || 'Lỗi tải model'));
+          }
+        } catch {
+          if (forceRefresh) showToast('Không thể kết nối máy chủ để tải model');
+        } finally {
+          els.refreshModelsBtn.disabled = false;
+          els.refreshIcon.classList.remove('spinning');
+        }
+      }
+
+      // ===== Quick Prompts =====
+      function renderQuickPrompts() {
+        els.quickBar.innerHTML = '';
+        els.quickBar.classList.toggle('editing', state.editingQuickPrompts);
+
+        state.quickPrompts.forEach((promptText, idx) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'quick-pill-wrap';
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'quick-pill';
+          btn.textContent = promptText;
+          btn.addEventListener('click', () => {
+            const cur = els.promptInput.value;
+            els.promptInput.value = cur && !cur.endsWith(' ') && !cur.endsWith('\n')
+              ? cur + ' ' + promptText
+              : cur + promptText;
+            autoResizeTextarea();
+            els.promptInput.focus();
+            if (!state.isStreaming) {
+              els.sendOrStopBtn.disabled = !els.promptInput.value.trim();
+            }
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'quick-del';
+          delBtn.textContent = '✕';
+          delBtn.title = 'Xóa nút lệnh nhanh này';
+          delBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            state.quickPrompts.splice(idx, 1);
+            saveQuickPrompts();
+            renderQuickPrompts();
+          });
+
+          wrap.appendChild(btn);
+          wrap.appendChild(delBtn);
+          els.quickBar.appendChild(wrap);
+        });
+
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'quick-manage-btn';
+        addBtn.textContent = '+ Thêm';
+        addBtn.addEventListener('click', () => {
+          const candidate = window.prompt('Nhập nội dung nút lệnh nhanh mới:', els.promptInput.value.trim());
+          if (candidate && candidate.trim()) {
+            state.quickPrompts.push(candidate.trim());
+            saveQuickPrompts();
+            renderQuickPrompts();
+          }
+        });
+        els.quickBar.appendChild(addBtn);
+
+        if (state.quickPrompts.length > 0) {
+          const editToggle = document.createElement('button');
+          editToggle.type = 'button';
+          editToggle.className = 'quick-manage-btn';
+          editToggle.textContent = state.editingQuickPrompts ? 'Xong' : 'Sửa';
+          editToggle.addEventListener('click', () => {
+            state.editingQuickPrompts = !state.editingQuickPrompts;
+            renderQuickPrompts();
+          });
+          els.quickBar.appendChild(editToggle);
+        }
+      }
+
+      // ===== Quản lý cuộn & tự giãn ô nhập =====
+      function isNearBottom() {
+        const el = els.chatViewport;
+        return el.scrollHeight - el.scrollTop - el.clientHeight < 75;
+      }
+
+      function scrollToBottom(force = false) {
+        if (force || state.stickToBottom) {
+          els.chatViewport.scrollTop = els.chatViewport.scrollHeight;
+          state.stickToBottom = true;
+          els.scrollBottomBtn.classList.remove('visible');
+        }
+      }
+
+      function autoResizeTextarea() {
+        const ta = els.promptInput;
+        ta.style.height = 'auto';
+        ta.style.height = Math.min(ta.scrollHeight, 136) + 'px';
+      }
+
+      function formatElapsedSeconds(ms) {
+        const sec = Math.max(0, ms) / 1000;
+        if (sec < 60) {
+          return sec.toFixed(1) + 's';
+        }
+        const mins = Math.floor(sec / 60);
+        const rem = (sec - mins * 60).toFixed(0).padStart(2, '0');
+        return `${mins}m${rem}s`;
+      }
+
+      // ===== Dựng tin nhắn trên giao diện =====
+      function appendUserMessageDom(text) {
+        els.emptyState.style.display = 'none';
+        const item = document.createElement('div');
+        item.className = 'msg-item user';
+
+        const bubble = document.createElement('div');
+        bubble.className = 'user-bubble';
+        bubble.textContent = text;
+
+        item.appendChild(bubble);
+        els.messagesList.appendChild(item);
+      }
+
+      function createAssistantMessageDom(initialRecord) {
+        els.emptyState.style.display = 'none';
+
+        const item = document.createElement('div');
+        item.className = 'msg-item assistant';
+
+        const card = document.createElement('div');
+        card.className = 'assistant-card';
+
+        // Thẻ <details> đóng mặc định chứa log suy luận & công cụ
+        const details = document.createElement('details');
+        details.className = 'agent-logs';
+        details.style.display = 'none';
+
+        const summary = document.createElement('summary');
+        const summaryLabel = document.createElement('span');
+        summaryLabel.textContent = 'Nhật ký suy luận & công cụ';
+        summary.appendChild(summaryLabel);
+
+        const logEntries = document.createElement('div');
+        logEntries.className = 'log-entries';
+
+        details.appendChild(summary);
+        details.appendChild(logEntries);
+
+        const mdBody = document.createElement('div');
+        mdBody.className = 'md-body';
+
+        const noticeBox = document.createElement('div');
+        noticeBox.className = 'msg-notice';
+        noticeBox.style.display = 'none';
+
+        const metaBar = document.createElement('div');
+        metaBar.className = 'msg-meta';
+        metaBar.style.display = 'none';
+
+        // Thanh trạng thái trực tiếp ngay dưới khung chat đang trả lời kèm đồng hồ đếm giây
+        const liveStatusBar = document.createElement('div');
+        liveStatusBar.className = 'live-status-bar';
+        liveStatusBar.dataset.phase = 'init';
+        liveStatusBar.style.display = 'none';
+
+        const liveLeft = document.createElement('div');
+        liveLeft.className = 'live-status-left';
+
+        const liveSpinner = document.createElement('span');
+        liveSpinner.className = 'live-status-spinner';
+
+        const liveLabel = document.createElement('span');
+        liveLabel.className = 'live-status-label';
+        liveLabel.textContent = 'Đang khởi tạo...';
+
+        const warmBadge = document.createElement('span');
+        warmBadge.className = 'live-warm-badge';
+        warmBadge.textContent = '⚡ Warm';
+
+        liveLeft.appendChild(liveSpinner);
+        liveLeft.appendChild(liveLabel);
+        liveLeft.appendChild(warmBadge);
+
+        const liveTimer = document.createElement('span');
+        liveTimer.className = 'live-status-timer';
+        liveTimer.textContent = '0.0s';
+
+        liveStatusBar.appendChild(liveLeft);
+        liveStatusBar.appendChild(liveTimer);
+
+        card.appendChild(details);
+        card.appendChild(mdBody);
+        card.appendChild(noticeBox);
+        card.appendChild(metaBar);
+        item.appendChild(card);
+        item.appendChild(liveStatusBar);
+        els.messagesList.appendChild(item);
+
+        const stepRows = new Map();
+        const logsSnapshot = [];
+        let timerInterval = null;
+        let startedAtMs = 0;
+
+        const uiHandle = {
+          startLiveStatus(initialLabel = 'Đang khởi tạo...') {
+            startedAtMs = performance.now();
+            liveStatusBar.dataset.phase = 'init';
+            liveLabel.textContent = initialLabel;
+            liveTimer.textContent = '0.0s';
+            liveStatusBar.style.display = 'flex';
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+              liveTimer.textContent = formatElapsedSeconds(performance.now() - startedAtMs);
+            }, 100);
+          },
+          setLivePhase(phase, labelText) {
+            liveStatusBar.dataset.phase = phase;
+            if (labelText) {
+              liveLabel.textContent = labelText;
+            }
+          },
+          setWarmWorker(isWarm) {
+            warmBadge.classList.toggle('visible', Boolean(isWarm));
+          },
+          stopLiveStatus() {
+            clearInterval(timerInterval);
+            timerInterval = null;
+            liveStatusBar.style.display = 'none';
+          },
+          getElapsedSeconds() {
+            if (!startedAtMs) return 0;
+            return (performance.now() - startedAtMs) / 1000;
+          },
+          setSummary(text) {
+            details.style.display = 'block';
+            summaryLabel.textContent = text;
+          },
+          upsertLog(key, text, statusClass = 'done') {
+            details.style.display = 'block';
+            let row = key != null ? stepRows.get(key) : null;
+            if (!row) {
+              row = document.createElement('div');
+              logEntries.appendChild(row);
+              if (key != null) stepRows.set(key, row);
+              logsSnapshot.push({ key, text, statusClass });
+            } else {
+              const found = logsSnapshot.find((l) => l.key === key);
+              if (found) {
+                found.text = text;
+                found.statusClass = statusClass;
+              }
+            }
+            row.className = 'log-row ' + statusClass;
+            row.textContent = text;
+          },
+          renderText(markdown, showCursor = false) {
+            if (!markdown && showCursor) {
+              mdBody.innerHTML = '<span class="typing-cursor"></span>';
+              return;
+            }
+            mdBody.innerHTML = renderMarkdownSafe(markdown) + (showCursor ? '<span class="typing-cursor"></span>' : '');
+          },
+          setNotice(msg) {
+            if (!msg) {
+              noticeBox.style.display = 'none';
+              return;
+            }
+            noticeBox.textContent = msg;
+            noticeBox.style.display = 'block';
+          },
+          setMeta(text) {
+            if (!text) {
+              metaBar.style.display = 'none';
+              return;
+            }
+            metaBar.textContent = text;
+            metaBar.style.display = 'flex';
+          },
+          getLogsSnapshot() {
+            return logsSnapshot.map((x) => ({ text: x.text, statusClass: x.statusClass }));
+          },
+        };
+
+        if (initialRecord) {
+          if (Array.isArray(initialRecord.logs) && initialRecord.logs.length > 0) {
+            initialRecord.logs.forEach((lg, idx) => {
+              uiHandle.upsertLog('saved_' + idx, lg.text, lg.statusClass || 'done');
+            });
+            uiHandle.setSummary(`Nhật ký suy luận & công cụ (${initialRecord.logs.length} mục)`);
+          }
+          if (initialRecord.text) {
+            uiHandle.renderText(initialRecord.text, false);
+          }
+          if (initialRecord.notice) {
+            uiHandle.setNotice(initialRecord.notice);
+          }
+          if (initialRecord.meta) {
+            uiHandle.setMeta(initialRecord.meta);
+          }
+        }
+
+        return uiHandle;
+      }
+
+      function restoreSavedHistory() {
+        if (!state.historyRecords.length) return;
+        for (const rec of state.historyRecords) {
+          if (rec.role === 'user') {
+            appendUserMessageDom(rec.text);
+          } else {
+            createAssistantMessageDom(rec);
+          }
+        }
+        scrollToBottom(true);
+      }
+
+      // ===== Định dạng tham số tool ngắn gọn dễ đọc trên màn hình dọc =====
+      function summarizeToolParams(params) {
+        if (!params || typeof params !== 'object') return '';
+        const priorityKeys = ['CommandLine', 'Path', 'DirectoryPath', 'TargetFile', 'Pattern', 'Query', 'query', 'Url'];
+        for (const k of priorityKeys) {
+          if (typeof params[k] === 'string' && params[k].trim()) {
+            const val = params[k].trim();
+            return val.length > 90 ? val.slice(0, 87) + '...' : val;
+          }
+        }
+        try {
+          const compact = JSON.stringify(params);
+          if (compact === '{}') return '';
+          return compact.length > 90 ? compact.slice(0, 87) + '...' : compact;
+        } catch {
+          return '';
+        }
+      }
+
+      // ===== Gửi lệnh và đọc luồng POST SSE qua fetch() + ReadableStream =====
+      async function sendPrompt() {
+        if (state.isStreaming) return;
+        const prompt = els.promptInput.value;
+        if (!prompt.trim()) return;
+
+        toggleSettings(false);
+
+        state.cwd = els.cwdInput.value.trim() || '/root/pocket-agy';
+        state.model = els.modelSelect.value || 'Auto';
+        state.mode = els.modeSelect.value || 'plan';
+        state.effort = els.effortSelect.value || 'Default';
+
+        localStorage.setItem(STORAGE_KEYS.cwd, state.cwd);
+        localStorage.setItem(STORAGE_KEYS.model, state.model);
+        localStorage.setItem(STORAGE_KEYS.mode, state.mode);
+        localStorage.setItem(STORAGE_KEYS.effort, state.effort);
+        syncHeaderSummary();
+
+        els.promptInput.value = '';
+        autoResizeTextarea();
+        state.stickToBottom = true;
+
+        appendUserMessageDom(prompt);
+        state.historyRecords.push({ role: 'user', text: prompt });
+
+        const assistantUi = createAssistantMessageDom();
+        assistantUi.renderText('', true);
+        assistantUi.startLiveStatus('Đang khởi tạo...');
+        assistantUi.setSummary('⏳ Đang khởi tạo...');
+        scrollToBottom(true);
+
+        const controller = new AbortController();
+        state.abortController = controller;
+        setStreamingUi(true);
+
+        let fullMarkdown = '';
+        let lastResponseStepIndex = null;
+        let currentPhase = 'init'; // 'init' -> 'thinking' -> 'writing'
+        let reusedWarmWorker = false;
+        let toolCount = 0;
+        let thinkingTokensTotal = 0;
+        let stepTokensTotal = 0;
+        let resultTotalTokens = 0;
+        let noticeMessage = '';
+        let stoppedFlag = false;
+        const thoughtByStep = new Map();
+
+        // Đẩy mảnh chữ đầu tiên ra DOM ở độ trễ 0ms, các mảnh dồn dập kế tiếp gom mượt theo nhịp ~28ms
+        let renderTimer = null;
+        let lastRenderTs = 0;
+        const flushMarkdownNow = (showCursor = true) => {
+          renderTimer = null;
+          lastRenderTs = performance.now();
+          assistantUi.renderText(fullMarkdown, showCursor && state.isStreaming);
+          scrollToBottom(false);
+        };
+
+        const scheduleMarkdownRender = (showCursor = true) => {
+          const elapsed = performance.now() - lastRenderTs;
+          if (elapsed >= 28) {
+            if (renderTimer !== null) {
+              clearTimeout(renderTimer);
+              renderTimer = null;
+            }
+            flushMarkdownNow(showCursor);
+            return;
+          }
+          if (renderTimer === null) {
+            renderTimer = setTimeout(() => flushMarkdownNow(showCursor), 28 - elapsed);
+          }
+        };
+
+        const transitionLivePhase = (nextPhase, customLabel) => {
+          currentPhase = nextPhase;
+          if (nextPhase === 'init') {
+            const lbl = customLabel || 'Đang khởi tạo...';
+            assistantUi.setLivePhase('init', lbl);
+            assistantUi.setSummary('⏳ ' + lbl);
+          } else if (nextPhase === 'thinking') {
+            const lbl = customLabel || 'Đang suy nghĩ...';
+            assistantUi.setLivePhase('thinking', lbl);
+            assistantUi.setSummary('🧠 ' + lbl);
+          } else if (nextPhase === 'writing') {
+            const lbl = customLabel || 'Đang viết...';
+            assistantUi.setLivePhase('writing', lbl);
+            assistantUi.setSummary('✍️ ' + lbl);
+          }
+        };
+
+        const finalizeLogSummary = () => {
+          const parts = [];
+          if (reusedWarmWorker) parts.push('warm worker');
+          if (toolCount > 0) parts.push(`${toolCount} công cụ`);
+          if (thinkingTokensTotal > 0) parts.push(`${thinkingTokensTotal} thinking tokens`);
+          const suffix = parts.length ? ` (${parts.join(' · ')})` : '';
+          assistantUi.setSummary(`Nhật ký suy luận & công cụ${suffix}`);
+        };
+
+        const handleAgyEvent = (evt) => {
+          if (!evt || typeof evt !== 'object') return;
+
+          if (evt.conversation_id) {
+            updateSessionId(evt.conversation_id);
+          }
+
+          if (evt.event === 'init') {
+            const initInfo = evt.init || {};
+            const usedModel = initInfo.model || state.model;
+            const permMode = initInfo.permission_mode || state.mode;
+            assistantUi.upsertLog(
+              'init',
+              `Khởi tạo phiên ${evt.conversation_id ? '#' + evt.conversation_id.slice(0, 8) : ''} · model: ${usedModel} · mode: ${permMode}`,
+              'done'
+            );
+            if (currentPhase !== 'writing') {
+              transitionLivePhase('thinking', 'Đang suy nghĩ...');
+            }
+            return;
+          }
+
+          if (evt.event === 'step_update' && evt.step_update) {
+            const su = evt.step_update;
+            if (su.conversation_id) updateSessionId(su.conversation_id);
+
+            const idx = su.step_index;
+            const stepType = su.step_type || '';
+            const stepState = su.state || '';
+
+            if (stepState === 'DONE' && su.usage && typeof su.usage.total_tokens === 'number') {
+              stepTokensTotal += su.usage.total_tokens;
+            }
+
+            // Khi agy xác nhận đã nhận user_input -> tiến trình đã sẵn sàng và bước vào pha suy nghĩ
+            if (stepType === 'user_input') {
+              if (currentPhase === 'init') {
+                transitionLivePhase('thinking', 'Đang suy nghĩ...');
+              }
+              return;
+            }
+
+            if (stepType === 'system_message') {
+              return;
+            }
+
+            // Gom mượt nếu có sự kiện partial/delta của suy luận (thought_delta / thinking_delta)
+            const thoughtDelta = su.thought_delta || su.thinking_delta || '';
+            const fullThought = !thoughtDelta && typeof su.thought === 'string' ? su.thought : '';
+            if (thoughtDelta || fullThought) {
+              const stepKey = `thought_${idx ?? 0}`;
+              const prev = thoughtByStep.get(stepKey) || '';
+              const merged = thoughtDelta ? prev + thoughtDelta : fullThought;
+              thoughtByStep.set(stepKey, merged);
+              assistantUi.upsertLog(stepKey, `🧠 ${merged}`, stepState === 'DONE' ? 'done' : 'active');
+              if (currentPhase !== 'writing') {
+                transitionLivePhase('thinking', 'Đang suy nghĩ...');
+              }
+            }
+
+            if (stepType === 'thinking' || stepType === 'thought') {
+              const icon = stepState === 'DONE' ? '🧠' : '⏳';
+              if (!thoughtByStep.has(`thought_${idx ?? 0}`)) {
+                assistantUi.upsertLog(
+                  `step_${idx}`,
+                  `${icon} ${stepState === 'DONE' ? 'Đã suy nghĩ xong' : 'Đang suy nghĩ...'}`,
+                  stepState === 'DONE' ? 'done' : 'active'
+                );
+              }
+              if (currentPhase !== 'writing') {
+                transitionLivePhase('thinking', 'Đang suy nghĩ...');
+              }
+              return;
+            }
+
+            if (stepType === 'agent_response') {
+              if (typeof su.text_delta === 'string' && su.text_delta.length > 0) {
+                if (
+                  lastResponseStepIndex !== null &&
+                  idx !== undefined &&
+                  idx !== lastResponseStepIndex &&
+                  fullMarkdown.length > 0 &&
+                  !fullMarkdown.endsWith('\n\n')
+                ) {
+                  fullMarkdown += fullMarkdown.endsWith('\n') ? '\n' : '\n\n';
+                }
+                if (idx !== undefined) lastResponseStepIndex = idx;
+                fullMarkdown += su.text_delta;
+
+                if (su.text_delta.trim().length > 0 || currentPhase !== 'writing') {
+                  transitionLivePhase('writing', 'Đang viết...');
+                }
+                scheduleMarkdownRender(true);
+              }
+
+              if (su.usage && typeof su.usage.thinking_tokens === 'number' && su.usage.thinking_tokens > 0) {
+                thinkingTokensTotal += su.usage.thinking_tokens;
+                const dur = typeof su.duration_seconds === 'number' ? ` (${su.duration_seconds.toFixed(1)}s)` : '';
+                assistantUi.upsertLog(
+                  `thinking_usage_${idx}`,
+                  `🧠 Suy luận nội bộ: ${su.usage.thinking_tokens} tokens${dur}`,
+                  'done'
+                );
+              }
+              return;
+            }
+
+            if (stepType === 'tool') {
+              const toolName = su.tool_name || (su.tool_info && su.tool_info.name) || 'tool';
+              const paramsSummary = summarizeToolParams(su.tool_info && su.tool_info.parameters);
+              const dur = typeof su.duration_seconds === 'number' ? ` (${su.duration_seconds.toFixed(2)}s)` : '';
+              const key = `tool_${idx ?? toolName}`;
+
+              if (stepState === 'ACTIVE') {
+                toolCount += 1;
+                assistantUi.upsertLog(key, `⏳ [${toolName}] ${paramsSummary}`, 'active');
+                transitionLivePhase('thinking', `Đang suy nghĩ · chạy ${toolName}...`);
+              } else if (stepState === 'ERROR') {
+                const errMsg = su.tool_info && su.tool_info.error && su.tool_info.error.message
+                  ? `\n   ↳ ${su.tool_info.error.message}`
+                  : '';
+                assistantUi.upsertLog(key, `❌ [${toolName}] ${paramsSummary}${dur}${errMsg}`, 'error');
+                transitionLivePhase('thinking', 'Đang suy nghĩ...');
+              } else {
+                assistantUi.upsertLog(key, `✅ [${toolName}] ${paramsSummary}${dur}`, 'done');
+                transitionLivePhase('thinking', 'Đang suy nghĩ...');
+              }
+              return;
+            }
+
+            if (stepType) {
+              assistantUi.upsertLog(
+                `other_${idx ?? Date.now()}`,
+                `• ${stepType} (${stepState})`,
+                stepState === 'ERROR' ? 'error' : 'done'
+              );
+            }
+            return;
+          }
+
+          if (evt.event === 'result' && evt.result) {
+            const r = evt.result;
+            if (r.conversation_id) updateSessionId(r.conversation_id);
+
+            if (!fullMarkdown && typeof r.response === 'string' && r.response.trim()) {
+              fullMarkdown = r.response;
+              transitionLivePhase('writing', 'Đang viết...');
+            }
+
+            if (r.status === 'ERROR' && r.error) {
+              if (r.finished_reason === 'interrupted' || (stoppedFlag && /context canceled/i.test(r.error))) {
+                stoppedFlag = true;
+              } else {
+                noticeMessage = r.error;
+              }
+            } else if (Array.isArray(r.denied_actions) && r.denied_actions.length > 0 && !fullMarkdown.trim()) {
+              const names = r.denied_actions.map((d) => d.display_name || d.action).join(', ');
+              noticeMessage = `Công cụ (${names}) cần quyền thực thi trong chế độ headless nên đã bị từ chối. Hãy thử đổi Mode sang "auto" hoặc cấu hình quyền trong settings.json.`;
+            }
+
+            if (r.usage && typeof r.usage.total_tokens === 'number') {
+              resultTotalTokens = r.usage.total_tokens;
+            }
+          }
+        };
+
+        try {
+          const response = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt,
+              cwd: state.cwd,
+              model: state.model,
+              mode: state.mode,
+              effort: state.effort,
+              sessionId: state.sessionId,
+            }),
+            signal: controller.signal,
+          });
+
+          if (!response.ok) {
+            let errText = `Lỗi HTTP ${response.status}`;
+            try {
+              const errJson = await response.json();
+              if (errJson && errJson.error) errText = errJson.error;
+            } catch {
+              // ignore
+            }
+            noticeMessage = errText;
+            assistantUi.upsertLog('http_err', `❌ ${errText}`, 'error');
+            return;
+          }
+
+          if (!response.body) {
+            throw new Error('Trình duyệt không hỗ trợ đọc ReadableStream.');
+          }
+
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let sseBuffer = '';
+
+          const processSseFrame = (frame) => {
+            const lines = frame.split('\n');
+            for (const line of lines) {
+              if (!line.startsWith('data:')) continue;
+              const rawJson = line.slice(5).trim();
+              if (!rawJson) continue;
+              try {
+                const payload = JSON.parse(rawJson);
+                if (payload.type === 'status') {
+                  if (payload.sessionId) updateSessionId(payload.sessionId);
+                  if (payload.reusedWorker) {
+                    reusedWarmWorker = true;
+                    assistantUi.setWarmWorker(true);
+                    assistantUi.upsertLog(
+                      'warm_worker',
+                      `⚡ Tái sử dụng tiến trình agy nền (bỏ qua khởi động lạnh)`,
+                      'done'
+                    );
+                  }
+                  if (payload.phase === 'thinking' && currentPhase === 'init') {
+                    transitionLivePhase('thinking', 'Đang suy nghĩ...');
+                  }
+                } else if (payload.type === 'agy') {
+                  handleAgyEvent(payload.data);
+                } else if (payload.type === 'stderr' && payload.text) {
+                  assistantUi.upsertLog(`stderr_${Date.now()}_${Math.random()}`, `⚠️ ${payload.text}`, 'error');
+                } else if (payload.type === 'raw' && payload.text) {
+                  assistantUi.upsertLog(`raw_${Date.now()}_${Math.random()}`, payload.text, 'done');
+                } else if (payload.type === 'error' && payload.error) {
+                  noticeMessage = payload.error;
+                  assistantUi.upsertLog(`proc_err_${Date.now()}`, `❌ ${payload.error}`, 'error');
+                } else if (payload.type === 'done') {
+                  if (payload.reusedWorker) {
+                    reusedWarmWorker = true;
+                  }
+                  if (payload.stoppedByUser) {
+                    stoppedFlag = true;
+                    assistantUi.upsertLog('stopped', '⏹ Đã dừng tiến trình theo yêu cầu người dùng.', 'error');
+                  } else if (payload.code !== 0 && payload.code !== null && !fullMarkdown.trim() && !noticeMessage) {
+                    noticeMessage = `Tiến trình agy kết thúc với mã thoát ${payload.code}. Mở nhật ký bên trên để xem chi tiết.`;
+                  }
+                }
+              } catch {
+                // Bỏ qua dòng SSE lỗi JSON
+              }
+            }
+          };
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            sseBuffer += decoder.decode(value, { stream: true });
+
+            let boundaryIdx;
+            while ((boundaryIdx = sseBuffer.indexOf('\n\n')) !== -1) {
+              const frame = sseBuffer.slice(0, boundaryIdx);
+              sseBuffer = sseBuffer.slice(boundaryIdx + 2);
+              processSseFrame(frame);
+            }
+          }
+
+          sseBuffer += decoder.decode();
+          if (sseBuffer.trim()) {
+            processSseFrame(sseBuffer);
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') {
+            stoppedFlag = true;
+            assistantUi.upsertLog('aborted', '⏹ Kết nối đã được ngắt.', 'error');
+          } else {
+            noticeMessage = `Mất kết nối tới server: ${err.message || err}`;
+            assistantUi.upsertLog('net_err', `❌ ${noticeMessage}`, 'error');
+          }
+        } finally {
+          if (renderTimer !== null) {
+            clearTimeout(renderTimer);
+            renderTimer = null;
+          }
+          const turnSeconds = assistantUi.getElapsedSeconds();
+          assistantUi.stopLiveStatus();
+
+          state.abortController = null;
+          setStreamingUi(false);
+
+          const turnTokens = stepTokensTotal > 0 ? stepTokensTotal : resultTotalTokens;
+          const metaParts = [];
+          if (turnSeconds > 0) metaParts.push(`${turnSeconds.toFixed(1)}s`);
+          if (turnTokens > 0) metaParts.push(`${turnTokens.toLocaleString('vi-VN')} tokens`);
+          if (reusedWarmWorker) metaParts.push('⚡ Warm');
+          if (stoppedFlag) metaParts.push('Đã dừng');
+          const metaSummary = metaParts.join(' · ');
+
+          assistantUi.renderText(fullMarkdown, false);
+          assistantUi.setNotice(noticeMessage);
+          assistantUi.setMeta(metaSummary);
+          finalizeLogSummary();
+
+          state.historyRecords.push({
+            role: 'assistant',
+            text: fullMarkdown,
+            logs: assistantUi.getLogsSnapshot(),
+            notice: noticeMessage,
+            meta: metaSummary,
+          });
+          persistMessagesSnapshot();
+          scrollToBottom(false);
+        }
+      }
+
+      async function stopCurrentRun() {
+        if (!state.isStreaming) return;
+        els.sendOrStopBtn.disabled = true;
+        els.sendOrStopBtn.textContent = 'Đang dừng...';
+        try {
+          await fetch('/api/stop', { method: 'POST' });
+        } catch {
+          if (state.abortController) {
+            state.abortController.abort();
+          }
+        }
+        setTimeout(() => {
+          if (state.isStreaming && state.abortController) {
+            state.abortController.abort();
+          }
+        }, 3000);
+      }
+
+      // ===== Sự kiện Copy khối code (event delegation) =====
+      els.messagesList.addEventListener('click', async (e) => {
+        const copyBtn = e.target.closest('.copy-code-btn');
+        if (!copyBtn) return;
+        const wrap = copyBtn.closest('.code-block-wrap');
+        const codeEl = wrap ? wrap.querySelector('pre code') : null;
+        if (!codeEl) return;
+
+        const text = codeEl.textContent || '';
+        let ok = false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+          } catch {
+            ok = false;
+          }
+        }
+        if (!ok) {
+          const temp = document.createElement('textarea');
+          temp.value = text;
+          temp.style.position = 'fixed';
+          temp.style.opacity = '0';
+          document.body.appendChild(temp);
+          temp.select();
+          try {
+            ok = document.execCommand('copy');
+          } catch {
+            ok = false;
+          }
+          document.body.removeChild(temp);
+        }
+
+        if (ok) {
+          copyBtn.textContent = 'Đã chép ✓';
+          copyBtn.classList.add('copied');
+          setTimeout(() => {
+            copyBtn.textContent = 'Copy';
+            copyBtn.classList.remove('copied');
+          }, 1600);
+        }
+      });
+
+      // ===== Gắn các sự kiện điều khiển =====
+      els.toggleSettingsArea.addEventListener('click', () => toggleSettings());
+      els.toggleSettingsBtn.addEventListener('click', () => toggleSettings());
+
+      els.newSessionTopBtn.addEventListener('click', () => resetSession());
+      els.newSessionPanelBtn.addEventListener('click', () => {
+        resetSession();
+        toggleSettings(false);
+      });
+
+      els.cwdInput.addEventListener('input', () => {
+        state.cwd = els.cwdInput.value.trim() || '/root/pocket-agy';
+        localStorage.setItem(STORAGE_KEYS.cwd, state.cwd);
+        syncHeaderSummary();
+      });
+
+      els.cwdChips.addEventListener('click', (e) => {
+        const chip = e.target.closest('.chip');
+        if (!chip) return;
+        const target = chip.dataset.cwd;
+        if (!target) return;
+        els.cwdInput.value = target;
+        state.cwd = target;
+        localStorage.setItem(STORAGE_KEYS.cwd, target);
+        syncHeaderSummary();
+        showToast('Đã chọn ' + target);
+      });
+
+      els.modelSelect.addEventListener('change', () => {
+        state.model = els.modelSelect.value;
+        localStorage.setItem(STORAGE_KEYS.model, state.model);
+        syncHeaderSummary();
+      });
+
+      els.refreshModelsBtn.addEventListener('click', () => loadModels(true));
+
+      els.modeSelect.addEventListener('change', () => {
+        state.mode = els.modeSelect.value;
+        localStorage.setItem(STORAGE_KEYS.mode, state.mode);
+        syncHeaderSummary();
+      });
+
+      els.effortSelect.addEventListener('change', () => {
+        state.effort = els.effortSelect.value;
+        localStorage.setItem(STORAGE_KEYS.effort, state.effort);
+        syncHeaderSummary();
+      });
+
+      els.promptInput.addEventListener('input', () => {
+        autoResizeTextarea();
+        if (!state.isStreaming) {
+          els.sendOrStopBtn.disabled = !els.promptInput.value.trim();
+        }
+      });
+
+      els.promptInput.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          sendPrompt();
+        }
+      });
+
+      els.sendOrStopBtn.addEventListener('click', () => {
+        if (state.isStreaming) {
+          stopCurrentRun();
+        } else {
+          sendPrompt();
+        }
+      });
+
+      els.chatViewport.addEventListener('scroll', () => {
+        const near = isNearBottom();
+        state.stickToBottom = near;
+        els.scrollBottomBtn.classList.toggle('visible', !near);
+      });
+
+      els.scrollBottomBtn.addEventListener('click', () => scrollToBottom(true));
+
+      // ===== Khởi tạo giao diện tức thì từ localStorage (mở trang < 1 giây) =====
+      els.cwdInput.value = state.cwd;
+      if (['plan', 'accept-edits', 'auto'].includes(state.mode)) {
+        els.modeSelect.value = state.mode;
+      }
+      if (['Default', 'low', 'medium', 'high', 'xhigh', 'max'].includes(state.effort)) {
+        els.effortSelect.value = state.effort;
+      }
+
+      restoreCachedModelsSync();
+      syncHeaderSummary();
+      renderQuickPrompts();
+      restoreSavedHistory();
+      setStreamingUi(false);
+
+      // Cập nhật ngầm danh sách model từ RAM cache của server mà không chặn hiển thị
+      loadModels(false);
+    })();
+  </script>
+</body>
+</html>
