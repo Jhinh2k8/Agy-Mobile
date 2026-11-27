@@ -8,6 +8,7 @@ const { spawn } = require('node:child_process');
 const { StringDecoder } = require('node:string_decoder');
 
 const supervisor = require('./lib/supervisor');
+const { TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel } = require('./lib/model-tier');
 
 // Chạy `node server.js` trực tiếp -> thành supervisor giữ tiến trình cha sống,
 // còn server thật chạy ở tiến trình con (để restart không bị proot --kill-on-exit dọn mất).
@@ -75,10 +76,15 @@ const PUBLIC_ASSET_MIMES = {
 
 const MAX_INLINE_PROMPT_BYTES = 100 * 1024; // 100KB (dưới ngưỡng MAX_ARG_STRLEN 128KB của Linux)
 const WORKER_IDLE_TIMEOUT_MS = Number(process.env.POCKET_AGY_WORKER_IDLE_MS) || 60 * 60 * 1000; // Tự giải phóng worker nhàn rỗi sau 60 phút
-const MAX_WARM_WORKERS = Math.max(1, Math.min(4, Number(process.env.POCKET_AGY_MAX_WARM_WORKERS) || 2)); // Tối đa 2 warm workers sống song song (Tab chính + Subagent)
+const MAX_WARM_WORKERS = Math.max(1, Math.min(4, Number(process.env.POCKET_AGY_MAX_WARM_WORKERS) || 3)); // Tổng warm worker giữ ấm: 2 mạnh + 1 nhẹ (linh hoạt: chỉ 1 mạnh thì nhẹ được 2)
 const SSE_HEARTBEAT_MS = 10 * 1000; // Nhịp ping giữ kết nối & phát hiện socket đóng băng sớm
 const MAX_TURN_BUFFER_BYTES = 16 * 1024 * 1024; // Đệm tối đa 16MB sự kiện SSE cho mỗi lượt chạy ngầm
-const MAX_CONCURRENT_TURNS = 2; // Bảo vệ RAM cho Termux: tối đa 2 tiến trình đồng thời
+// Slot chạy đồng thời theo hạng model (nhẹ = hậu tố low/medium, mạnh = high/xhigh/max/Auto)
+const MAX_HEAVY_SLOTS = Math.max(0, Math.min(4, Number(process.env.POCKET_AGY_MAX_HEAVY_SLOTS) || 2));
+const MAX_LIGHT_SLOTS = Math.max(0, Math.min(4, Number(process.env.POCKET_AGY_MAX_LIGHT_SLOTS) || 2));
+const MAX_CONCURRENT_TURNS = MAX_HEAVY_SLOTS + MAX_LIGHT_SLOTS; // Bảo vệ RAM cho Termux: tối đa 4 tiến trình đồng thời
+const SLOT_LIMITS = { [TIER_HEAVY]: MAX_HEAVY_SLOTS, [TIER_LIGHT]: MAX_LIGHT_SLOTS };
+const MAX_WARM_PER_TIER = 2;
 const MAX_ARCHIVED_TURNS_IN_RAM = 24;
 
 // Cache RAM cho danh sách models và thư viện marked.min.js cục bộ
@@ -106,7 +112,7 @@ const persistentWorkers = [];
 const activeOneShotJobs = new Map(); // turnId -> job
 const turnsByTabId = new Map(); // tabId -> turnRecord mới nhất của tab đó
 const turnsById = new Map(); // turnId -> turnRecord (giữ lịch sử ngắn để nối lại SSE)
-const pendingChatSetups = new Set(); // tabId đang trong pha khởi tạo bất đồng bộ
+const pendingChatSetups = new Map(); // tabId -> hạng model ('heavy' | 'light' | null nếu chưa xác định) đang trong pha khởi tạo bất đồng bộ
 let latestTurn = null;
 
 /**
@@ -205,6 +211,32 @@ function getActiveTurnCount() {
     if (t && !t.completed) count += 1;
   }
   return count;
+}
+
+/**
+ * Đếm slot đang dùng theo hạng model (lượt đang chạy + lượt đang khởi tạo đã xác định hạng).
+ * excludeTabId: bỏ qua Tab đang xin slot để không tự đếm chính mình.
+ */
+function getSlotUsage(excludeTabId = '') {
+  const used = { [TIER_HEAVY]: 0, [TIER_LIGHT]: 0 };
+  for (const [tabId, t] of turnsByTabId.entries()) {
+    if (t && !t.completed && tabId !== excludeTabId && used[t.tier] !== undefined) used[t.tier] += 1;
+  }
+  for (const [tabId, tier] of pendingChatSetups.entries()) {
+    if (tabId === excludeTabId) continue;
+    const running = turnsByTabId.get(tabId);
+    if (running && !running.completed) continue; // đã được đếm ở trên
+    if (tier && used[tier] !== undefined) used[tier] += 1;
+  }
+  return used;
+}
+
+function getSlotSnapshot() {
+  const used = getSlotUsage();
+  return {
+    heavy: { used: used[TIER_HEAVY], max: MAX_HEAVY_SLOTS },
+    light: { used: used[TIER_LIGHT], max: MAX_LIGHT_SLOTS },
+  };
 }
 
 function pruneFinishedTurnsInRam() {
@@ -807,13 +839,25 @@ function destroyAllPersistentWorkers(reason = 'reset') {
   return destroyedAny;
 }
 
-function evictIdleWorkersIfNeeded() {
-  while (persistentWorkers.length >= MAX_WARM_WORKERS) {
-    const idleCandidates = persistentWorkers.filter((w) => !w.currentTurn);
-    if (idleCandidates.length === 0) break;
+/**
+ * Dành chỗ cho một warm worker mới thuộc hạng `tier`:
+ * - Mỗi hạng tối đa MAX_WARM_PER_TIER, tổng tối đa MAX_WARM_WORKERS (linh hoạt: ít mạnh thì nhẹ được thêm).
+ * - Thiếu chỗ thì đuổi worker nhàn rỗi lâu nhất (cùng hạng nếu hạng đó đầy, hoặc bất kỳ hạng nếu tổng đầy).
+ * Trả về false nếu không còn chỗ (mọi worker liên quan đang bận) -> caller chạy one-shot.
+ */
+function reserveWarmWorkerSlot(tier) {
+  for (let guard = 0; guard < 16; guard += 1) {
+    const sameTierCount = persistentWorkers.filter((w) => w.tier === tier).length;
+    const tierFull = sameTierCount >= MAX_WARM_PER_TIER;
+    const totalFull = persistentWorkers.length >= MAX_WARM_WORKERS;
+    if (!tierFull && !totalFull) return true;
+
+    const idleCandidates = persistentWorkers.filter((w) => !w.currentTurn && (!tierFull || w.tier === tier));
+    if (idleCandidates.length === 0) return false;
     idleCandidates.sort((a, b) => (a.lastUsedAt || 0) - (b.lastUsedAt || 0));
     destroySingleWorker(idleCandidates[0], 'lru_evict');
   }
+  return false;
 }
 
 /**
@@ -1901,6 +1945,7 @@ function serializeTurnSummary(turnRecord) {
     model: turnRecord.model,
     mode: turnRecord.mode,
     effort: turnRecord.effort,
+    tier: turnRecord.tier || '',
     sessionId: turnRecord.isSubagent ? '' : turnRecord.sessionId,
     subagentSessionId: turnRecord.isSubagent ? (turnRecord.subagentSessionId || '') : '',
     isSubagent: Boolean(turnRecord.isSubagent),
@@ -1934,6 +1979,7 @@ async function handleGetTabs(urlObj, res) {
       sendJson(res, 200, {
         ...detail,
         runningTabIds: getRunningTabIds(),
+        slots: getSlotSnapshot(),
         activeTurn: pendingTurn && !pendingTurn.completed ? serializeTurnSummary(pendingTurn) : null,
       });
       return;
@@ -1952,6 +1998,7 @@ async function handleGetTabs(urlObj, res) {
     sendJson(res, 200, {
       ...snap,
       runningTabIds: getRunningTabIds(),
+      slots: getSlotSnapshot(),
       activeDetail,
     });
   } catch (err) {
@@ -1974,6 +2021,7 @@ async function handlePostCreateTab(req, res) {
       ok: true,
       ...created,
       runningTabIds: getRunningTabIds(),
+      slots: getSlotSnapshot(),
     });
   } catch (err) {
     sendJson(res, err.statusCode || 400, { error: err.message });
@@ -2022,6 +2070,7 @@ async function handlePatchTab(req, res) {
       ok: true,
       ...updated,
       runningTabIds: getRunningTabIds(),
+      slots: getSlotSnapshot(),
     });
   } catch (err) {
     sendJson(res, err.statusCode || 400, { error: err.message });
@@ -2047,6 +2096,7 @@ async function handlePostImportTab(req, res) {
       ok: true,
       ...imported,
       runningTabIds: getRunningTabIds(),
+      slots: getSlotSnapshot(),
     });
   } catch (err) {
     sendJson(res, err.statusCode || 400, { error: err.message });
@@ -2075,6 +2125,7 @@ async function handleDeleteTab(urlObj, res) {
       ok: true,
       ...result,
       runningTabIds: getRunningTabIds(),
+      slots: getSlotSnapshot(),
     });
   } catch (err) {
     sendJson(res, err.statusCode || 400, { error: err.message });
@@ -2118,6 +2169,7 @@ function createPersistentWorker({ tabId, subagentHandle = '', cwd, model, mode, 
     model,
     mode,
     effort,
+    tier: getModelTier(model, effort),
     sessionId: sessionId || '',
     lastUsedAt: Date.now(),
     initInfo: null,
@@ -2475,6 +2527,7 @@ function handleGetTurnStatus(urlObj, res) {
       globalBusy: runningTabIds.length > 0,
       runningTabIds,
       maxConcurrentTurns: MAX_CONCURRENT_TURNS,
+      slots: getSlotSnapshot(),
       turn: null,
     });
     return;
@@ -2486,6 +2539,7 @@ function handleGetTurnStatus(urlObj, res) {
     globalBusy: runningTabIds.length > 0,
     runningTabIds,
     maxConcurrentTurns: MAX_CONCURRENT_TURNS,
+    slots: getSlotSnapshot(),
     turn: serializeTurnSummary(targetTurn),
   });
 }
@@ -2550,6 +2604,7 @@ async function handlePostChat(req, res) {
       activeTurnId: existingTabTurn ? existingTabTurn.turnId : null,
       tabId,
       runningTabIds: getRunningTabIds(),
+      slots: getSlotSnapshot(),
     });
     return;
   }
@@ -2558,12 +2613,13 @@ async function handlePostChat(req, res) {
     sendJson(res, 409, {
       error: `Đã đạt giới hạn tối đa ${MAX_CONCURRENT_TURNS} tiến trình chạy đồng thời để bảo vệ RAM Termux. Vui lòng chờ một Tab hoàn tất hoặc bấm Dừng.`,
       maxConcurrentTurns: MAX_CONCURRENT_TURNS,
+      slots: getSlotSnapshot(),
       runningTabIds: getRunningTabIds(),
     });
     return;
   }
 
-  pendingChatSetups.add(tabId);
+  pendingChatSetups.set(tabId, null);
 
   try {
     const rawUserInput = typeof body.prompt === 'string' ? body.prompt.replace(/\0/g, '') : '';
@@ -2759,6 +2815,28 @@ async function handlePostChat(req, res) {
     let effectivePromptForAgy = '';
     let displayPrompt = directive && directive.type === 'unpin' ? subagentTaskText : rawUserInput;
 
+    // Xin slot theo hạng model hiệu lực (model/effort của Subagent nếu có) - kiểm tra + đặt chỗ đồng bộ, không await xen giữa
+    const effectiveModelForTier =
+      isSubagent && resolvedSubagent.model && resolvedSubagent.model !== 'Auto' ? resolvedSubagent.model : model;
+    const effectiveEffortForTier =
+      isSubagent && VALID_EFFORTS.has(resolvedSubagent.effort) ? resolvedSubagent.effort : effort;
+    const turnTier = getModelTier(effectiveModelForTier, effectiveEffortForTier);
+    const usedByTier = getSlotUsage(tabId);
+    if (usedByTier[turnTier] >= SLOT_LIMITS[turnTier]) {
+      const otherTier = turnTier === TIER_HEAVY ? TIER_LIGHT : TIER_HEAVY;
+      sendJson(res, 409, {
+        error: `Đã full ${SLOT_LIMITS[turnTier]}/${SLOT_LIMITS[turnTier]} slot model ${tierLabel(turnTier)} (${effectiveModelForTier}). Hãy chờ một lượt model ${tierLabel(turnTier)} xong, bấm Dừng, hoặc chuyển sang model ${tierLabel(otherTier)}.`,
+        code: 'tier_slots_full',
+        tier: turnTier,
+        model: effectiveModelForTier,
+        maxConcurrentTurns: MAX_CONCURRENT_TURNS,
+        slots: getSlotSnapshot(),
+        runningTabIds: getRunningTabIds(),
+      });
+      return;
+    }
+    pendingChatSetups.set(tabId, turnTier);
+
     if (isSubagent) {
       if (resolvedSubagent.model && resolvedSubagent.model !== 'Auto') {
         model = resolvedSubagent.model;
@@ -2865,6 +2943,7 @@ async function handlePostChat(req, res) {
       model,
       mode,
       effort,
+      tier: turnTier,
       sessionId: isSubagent ? '' : sessionId,
       subagentSessionId: isSubagent ? subagentSessionId : '',
       isSubagent,
@@ -2940,9 +3019,8 @@ async function handlePostChat(req, res) {
         'config_changed'
       );
 
-      const busyWorkersCount = persistentWorkers.filter((w) => Boolean(w.currentTurn)).length;
-      if (busyWorkersCount >= MAX_WARM_WORKERS) {
-        // Mọi slot warm worker đều đang bận chạy luồng khác -> chạy one-shot cô lập có --resume phiên tương ứng
+      if (!reserveWarmWorkerSlot(turnTier)) {
+        // Hết chỗ warm worker cho hạng này (các worker liên quan đang bận) -> chạy one-shot cô lập có --resume phiên tương ứng
         emitTurnEvent(turnRecord, {
           type: 'status',
           phase: 'init',
@@ -2969,7 +3047,6 @@ async function handlePostChat(req, res) {
         return;
       }
 
-      evictIdleWorkersIfNeeded();
       try {
         worker = createPersistentWorker(desiredConfig);
       } catch (spawnErr) {
@@ -3207,6 +3284,7 @@ async function handlePostStop(req, res) {
       workerReset: terminatedProcess,
       tabId: targetTurn.tabId,
       runningTabIds: getRunningTabIds(),
+      slots: getSlotSnapshot(),
     });
     return;
   }
@@ -3216,6 +3294,7 @@ async function handlePostStop(req, res) {
     stopped: false,
     workerReset: false,
     runningTabIds: getRunningTabIds(),
+    slots: getSlotSnapshot(),
   });
 }
 
@@ -3281,6 +3360,7 @@ async function handlePostReset(req, res) {
       workerReset: terminatedProcess,
       ...resetSnap,
       runningTabIds: getRunningTabIds(),
+      slots: getSlotSnapshot(),
     });
   } catch (err) {
     sendJson(res, err.statusCode || 500, { error: err.message });

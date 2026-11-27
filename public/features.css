@@ -668,3 +668,28 @@ body.has-custom-bg .tab-bar-strip {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* ===== Chip slot model mạnh / nhẹ ở header ===== */
+.slot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted, #94a3b8);
+  background: rgba(15, 19, 26, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.slot-chip .slot-part { opacity: 0.7; }
+.slot-chip .slot-part.busy { opacity: 1; color: #bfdbfe; }
+.slot-chip .slot-part.full { opacity: 1; color: #fca5a5; font-weight: 600; }
+.slot-chip.any-busy { border-color: rgba(96, 165, 250, 0.45); }
+@media (max-width: 480px) {
+  .slot-chip { padding: 2px 6px; font-size: 10px; gap: 4px; }
+  /* Màn hình hẹp: chỉ hiện chip khi có lượt đang chạy để header không bị chật */
+  .slot-chip:not(.any-busy) { display: none; }
+}

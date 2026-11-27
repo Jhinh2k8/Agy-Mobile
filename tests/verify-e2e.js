@@ -270,6 +270,18 @@ async function runPhase1StaticChecks() {
   }
   console.log(`   ✓ node --check xanh cho ${jsFiles.length} file backend.`);
 
+  const { getModelTier } = require(path.join(LIB_DIR, 'model-tier.js'));
+  for (const id of ['gemini-3.8-flash-low', 'gemini-3.8-flash-medium', 'claude-opus-5-5-low', 'claude-opus-5-5-medium']) {
+    assert.equal(getModelTier(id), 'light', `${id} phải là hạng nhẹ`);
+  }
+  for (const id of ['claude-opus-5-5-high', 'gemini-4-neon-xhigh', 'Auto', 'gemini-pro-orchestrator']) {
+    assert.equal(getModelTier(id), 'heavy', `${id} phải là hạng mạnh`);
+  }
+  assert.equal(getModelTier('Auto', 'low'), 'light');
+  assert.equal(getModelTier('Auto', 'high'), 'heavy');
+  assert.equal(getModelTier('claude-opus-5-5-high', 'low'), 'heavy', 'Hậu tố ID ưu tiên hơn --effort');
+  console.log('   ✓ Phân hạng model nhẹ (low/medium) / mạnh (high/xhigh/Auto) OK.');
+
   const html = fs.readFileSync(INDEX_HTML, 'utf8');
   const css = fs.readFileSync(FEATURES_CSS, 'utf8');
   const openBraces = (css.match(/\{/g) || []).length;
@@ -308,6 +320,7 @@ async function runPhase1StaticChecks() {
       missingIds.push(refId);
     }
   }
+  assert.ok(html.includes('id="slotChip"') && html.includes('renderSlotChip'), 'Header phải có chip slot mạnh/nhẹ');
   assert.ok(referencedIds.length >= 60, 'Số lượng getElementById được quét quá ít bất thường.');
   assert.deepEqual(missingIds, [], `Phát hiện getElementById không khớp id HTML: ${missingIds.join(', ')}`);
   assert.ok(
@@ -492,7 +505,7 @@ async function runPhase2LiveE2E() {
 
     console.log('   ✓ Tự lưu kết quả ngầm trên Server khi trình duyệt đã đóng hoàn toàn OK.');
 
-    // 5. Giới hạn MAX_CONCURRENT_TURNS = 2 & Cô lập dừng theo Tab
+    // 5. Giới hạn 2 slot model mạnh (Auto) & Cô lập dừng theo Tab
     const extraTabRes = await reqJson('POST', '/api/tabs', { cwd: WORK_CWD });
     const extraTabId = extraTabRes.json.tab.id;
 
@@ -519,7 +532,7 @@ async function runPhase2LiveE2E() {
       prompt: 'Luồng thứ 3 vượt ngưỡng',
       cwd: WORK_CWD,
     });
-    assert.equal(thirdConcurrent.status, 409, 'Vượt quá MAX_CONCURRENT_TURNS = 2 phải trả mã 409');
+    assert.equal(thirdConcurrent.status, 409, 'Vượt quá 2 slot model mạnh phải trả mã 409');
 
     // Dừng riêng Tab 2 -> KHÔNG được làm chết tiến trình đang chạy của Tab 1!
     const stopTab2Res = await reqJson('POST', '/api/stop', { tabId: tab2Id });
@@ -532,7 +545,49 @@ async function runPhase2LiveE2E() {
     assert.equal(slow1Done.stoppedByUser, false, 'Dừng Tab 2 tuyệt đối không được giết tiến trình của Tab 1');
     assert.equal(slow2Done.stoppedByUser, true, 'Tab 2 phải dừng theo yêu cầu');
 
-    console.log('   ✓ Giới hạn MAX_CONCURRENT_TURNS = 2 (409) & cô lập Stop theo từng Tab OK.');
+    console.log('   ✓ Giới hạn 2 slot mạnh (409) & cô lập Stop theo từng Tab OK.');
+
+    // 5b. Slot theo hạng model: 2 mạnh (high/Auto) + 2 nhẹ (low/medium), hết slot -> báo full, không xếp hàng
+    const tierTabIds = [];
+    for (let i = 0; i < 6; i++) {
+      const created = await reqJson('POST', '/api/tabs', { cwd: WORK_CWD });
+      tierTabIds.push(created.json.tab.id);
+    }
+    const [tH1, tH2, tL1, tL2, tHx, tLx] = tierTabIds;
+    const chatBody = (tabId, model, tag) => ({ tabId, model, prompt: `[SLOW_1500MS] ${tag}`, cwd: WORK_CWD });
+
+    const pH1 = collectSseEvents('POST', '/api/chat', chatBody(tH1, 'Auto', 'mạnh 1'));
+    const pH2 = collectSseEvents('POST', '/api/chat', chatBody(tH2, 'claude-opus-5-5-high', 'mạnh 2'));
+    const pL1 = collectSseEvents('POST', '/api/chat', chatBody(tL1, 'gemini-3.8-flash-medium', 'nhẹ 1'));
+    await sleep(250);
+
+    const heavy3 = await reqJson('POST', '/api/chat', chatBody(tHx, 'gemini-4-neon-xhigh', 'mạnh 3'));
+    assert.equal(heavy3.status, 409, 'Slot mạnh thứ 3 phải full');
+    assert.equal(heavy3.json.code, 'tier_slots_full');
+    assert.equal(heavy3.json.tier, 'heavy');
+    assert.match(heavy3.json.error, /full/i);
+
+    // Model nhẹ vẫn chạy được dù 2 slot mạnh đã đầy
+    const pL2 = collectSseEvents('POST', '/api/chat', chatBody(tL2, 'claude-opus-5-5-low', 'nhẹ 2'));
+    await sleep(250);
+
+    const slotStatus = await reqJson('GET', `/api/turn/status?tabId=${encodeURIComponent(tH1)}`);
+    assert.deepEqual(slotStatus.json.slots, { heavy: { used: 2, max: 2 }, light: { used: 2, max: 2 } });
+    assert.equal(slotStatus.json.maxConcurrentTurns, 4);
+    const tabsIndexWhileBusy = await reqJson('GET', '/api/tabs');
+    assert.deepEqual(tabsIndexWhileBusy.json.slots, slotStatus.json.slots, '/api/tabs phải kèm slots để UI vẽ chip header');
+
+    const fifth = await reqJson('POST', '/api/chat', chatBody(tLx, 'gemini-3.8-flash-low', 'thứ 5'));
+    assert.equal(fifth.status, 409, 'Lượt thứ 5 (đủ 4 slot) phải bị chặn');
+
+    for (const tid of [tH1, tH2, tL1, tL2]) {
+      await reqJson('POST', '/api/stop', { tabId: tid });
+    }
+    await Promise.all([pH1, pH2, pL1, pL2]);
+
+    const afterFree = await reqJson('GET', `/api/turn/status?tabId=${encodeURIComponent(tH1)}`);
+    assert.deepEqual(afterFree.json.slots, { heavy: { used: 0, max: 2 }, light: { used: 0, max: 2 } });
+    console.log('   ✓ Slot theo hạng 2 mạnh + 2 nhẹ (low/medium nhẹ, high/xhigh/Auto mạnh), hết slot báo full OK.');
 
     // 6. Custom Models (Regex chặn injection) & Subagent (Sticky + Warm Worker Pool + phiên riêng cô lập)
     const badModel1 = await reqJson('POST', '/api/models/custom', { id: '-inject-flag' });

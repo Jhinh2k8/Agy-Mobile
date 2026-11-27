@@ -1337,6 +1337,10 @@
           </div>
         </div>
         <div class="header-actions">
+          <span class="slot-chip" id="slotChip" title="Slot model chạy đồng thời: 🔥 mạnh (high/xhigh/Auto) · 🍃 nhẹ (low/medium)">
+            <span class="slot-part" id="slotHeavy">🔥 0/2</span>
+            <span class="slot-part" id="slotLight">🍃 0/2</span>
+          </span>
           <button type="button" class="token-badge-btn" id="tokenBadgeBtn" title="Chi tiết Context Window &amp; nén ngữ cảnh">
             <span class="token-coin">🪙</span>
             <span class="token-text-compact" id="tokenBadgeCompact">0 / 1M</span>
@@ -2210,6 +2214,9 @@
         newSessionTopBtn: document.getElementById('newSessionTopBtn'),
         newSessionPanelBtn: document.getElementById('newSessionPanelBtn'),
         restartServerBtn: document.getElementById('restartServerBtn'),
+        slotChip: document.getElementById('slotChip'),
+        slotHeavy: document.getElementById('slotHeavy'),
+        slotLight: document.getElementById('slotLight'),
         cwdInput: document.getElementById('cwdInput'),
         cwdChips: document.getElementById('cwdChips'),
         modelSelect: document.getElementById('modelSelect'),
@@ -2251,6 +2258,7 @@
         messagesByTab: new Map(), // tabId -> Array<message>
         tabRunners: new Map(), // tabId -> runner đang stream cô lập
         runningTabIds: new Set(),
+        slots: null,
         tabsDrawerFilter: 'all',
         cwd: localStorage.getItem(STORAGE_KEYS.cwd) || '/root/pocket-agy',
         model: localStorage.getItem(STORAGE_KEYS.model) || 'Auto',
@@ -2696,8 +2704,23 @@
       }
 
       // ===== QUẢN LÝ ĐA TAB & NGĂN LƯU TRỮ TRÊN SERVER =====
+      // Chip slot model mạnh/nhẹ ở header (2 mạnh + 2 nhẹ chạy đồng thời)
+      function renderSlotChip(slots) {
+        if (!slots || !slots.heavy || !slots.light) return;
+        state.slots = slots;
+        const paint = (el, icon, s) => {
+          el.textContent = `${icon} ${s.used}/${s.max}`;
+          el.classList.toggle('busy', s.used > 0);
+          el.classList.toggle('full', s.max > 0 && s.used >= s.max);
+        };
+        paint(els.slotHeavy, '🔥', slots.heavy);
+        paint(els.slotLight, '🍃', slots.light);
+        els.slotChip.classList.toggle('any-busy', slots.heavy.used + slots.light.used > 0);
+      }
+
       function applyServerTabsIndex(data) {
         if (!data || typeof data !== 'object') return;
+        if (data.slots) renderSlotChip(data.slots);
         if (Array.isArray(data.tabs)) {
           state.tabs = data.tabs.map((t) => {
             const pendingCfg = t && t.id ? inFlightConfigByTab.get(t.id) : null;
@@ -4632,6 +4655,7 @@
             const stRes = await fetch(`/api/turn/status?tabId=${encodeURIComponent(tabId)}`, { cache: 'no-store' });
             if (stRes.ok) {
               const stData = await stRes.json();
+              if (stData && stData.slots) renderSlotChip(stData.slots);
               if (Array.isArray(stData.runningTabIds)) {
                 state.runningTabIds = new Set(stData.runningTabIds);
                 for (const localTid of state.tabRunners.keys()) state.runningTabIds.add(localTid);
@@ -5518,6 +5542,18 @@
       });
 
       els.restartServerBtn.addEventListener('click', () => triggerServerRestart());
+
+      async function refreshSlotChip() {
+        if (document.hidden) return;
+        try {
+          const r = await fetch('/api/turn/status', { cache: 'no-store' });
+          if (r.ok) renderSlotChip((await r.json()).slots);
+        } catch {
+          // ignore offline
+        }
+      }
+      refreshSlotChip();
+      setInterval(refreshSlotChip, 5000);
 
       els.cwdInput.addEventListener('input', () => {
         const nextCwd = els.cwdInput.value.trim() || '/root/pocket-agy';
