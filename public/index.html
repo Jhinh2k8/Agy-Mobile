@@ -253,7 +253,7 @@
       padding: 10px 12px 12px;
       border-top: 1px solid var(--border-subtle);
       background: var(--bg-surface);
-      max-height: 62dvh;
+      max-height: 68dvh;
       overflow-y: auto;
     }
 
@@ -284,7 +284,7 @@
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
       padding: 9px 10px;
-      font-size: 16px; /* >=16px ngăn Chrome/iOS tự zoom khi chạm */
+      font-size: 16px;
       outline: none;
       min-height: 40px;
     }
@@ -432,9 +432,10 @@
       padding: 10px 12px;
       max-width: 100%;
       overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
 
-    /* ===== DÒNG TRẠNG THÁI CHỜ TRỰC TIẾP NGAY DƯỚI KHUNG CHAT ĐANG TRẢ LỜI ===== */
     .live-status-bar {
       display: flex;
       align-items: center;
@@ -511,7 +512,6 @@
       flex-shrink: 0;
     }
 
-    /* ===== COLLAPSIBLE LOGS (<details>) ===== */
     details.agent-logs {
       background: var(--bg-code);
       border: 1px solid var(--border);
@@ -600,17 +600,9 @@
       line-height: 1.6;
     }
 
-    .md-body > *:first-child {
-      margin-top: 0;
-    }
-
-    .md-body > *:last-child {
-      margin-bottom: 0;
-    }
-
-    .md-body p {
-      margin: 0 0 10px;
-    }
+    .md-body > *:first-child { margin-top: 0; }
+    .md-body > *:last-child { margin-bottom: 0; }
+    .md-body p { margin: 0 0 10px; }
 
     .md-body h1, .md-body h2, .md-body h3, .md-body h4 {
       margin: 14px 0 8px;
@@ -627,14 +619,8 @@
       padding-left: 20px;
     }
 
-    .md-body li {
-      margin-bottom: 4px;
-    }
-
-    .md-body a {
-      color: #60a5fa;
-      text-decoration: underline;
-    }
+    .md-body li { margin-bottom: 4px; }
+    .md-body a { color: #60a5fa; text-decoration: underline; }
 
     .md-body code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -758,7 +744,7 @@
     .scroll-bottom-fab {
       position: fixed;
       right: 16px;
-      bottom: calc(130px + var(--safe-bottom));
+      bottom: calc(136px + var(--safe-bottom));
       z-index: 15;
       width: 36px;
       height: 36px;
@@ -855,7 +841,7 @@
     .composer-row {
       display: flex;
       align-items: flex-end;
-      gap: 8px;
+      gap: 7px;
     }
 
     .prompt-input {
@@ -866,7 +852,7 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 10px 12px;
-      font-size: 16px; /* Ngăn auto-zoom trên điện thoại */
+      font-size: 16px;
       line-height: 1.45;
       font-family: inherit;
       resize: none;
@@ -925,7 +911,7 @@
 
     .toast {
       position: fixed;
-      top: calc(58px + var(--safe-top));
+      top: calc(88px + var(--safe-top));
       left: 50%;
       transform: translateX(-50%);
       background: #1e293b;
@@ -934,18 +920,20 @@
       padding: 7px 14px;
       border-radius: 999px;
       font-size: 12.5px;
-      z-index: 50;
+      z-index: 60;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.2s ease;
+      max-width: calc(100vw - 28px);
+      text-align: center;
     }
 
     .toast.show {
       opacity: 1;
     }
 
-    /* ===== CUSTOM BACKGROUND & UI MODAL ===== */
+    /* ===== MODALS ===== */
     .safe-mode-banner {
       display: none;
       align-items: center;
@@ -966,8 +954,8 @@
     .ui-modal-backdrop {
       position: fixed;
       inset: 0;
-      z-index: 40;
-      background: rgba(5, 8, 14, 0.42);
+      z-index: 45;
+      background: rgba(5, 8, 14, 0.52);
       display: none;
       align-items: flex-end;
       justify-content: center;
@@ -980,7 +968,7 @@
     .ui-modal {
       width: 100%;
       max-width: 620px;
-      max-height: 85dvh;
+      max-height: 86dvh;
       background: #141924;
       color: #e4e9f2;
       border: 1px solid #2a3448;
@@ -1030,6 +1018,10 @@
       flex-shrink: 0;
     }
 
+    .ui-tabs.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
     .ui-tab-btn {
       border: 1px solid transparent;
       background: transparent;
@@ -1056,13 +1048,8 @@
       flex: 1;
     }
 
-    .ui-pane {
-      display: none;
-    }
-
-    .ui-pane.active {
-      display: block;
-    }
+    .ui-pane { display: none; }
+    .ui-pane.active { display: block; }
 
     .ui-section {
       margin-bottom: 14px;
@@ -1156,13 +1143,8 @@
       justify-content: center;
     }
 
-    .slider-row {
-      margin-bottom: 10px;
-    }
-
-    .slider-row:last-child {
-      margin-bottom: 0;
-    }
+    .slider-row { margin-bottom: 10px; }
+    .slider-row:last-child { margin-bottom: 0; }
 
     .slider-header {
       display: flex;
@@ -1216,18 +1198,8 @@
       background: rgba(30, 58, 138, 0.22);
     }
 
-    .skin-info {
-      min-width: 0;
-      flex: 1;
-    }
-
-    .skin-name-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-bottom: 2px;
-    }
-
+    .skin-info { min-width: 0; flex: 1; }
+    .skin-name-row { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
     .skin-name {
       font-size: 13px;
       font-weight: 600;
@@ -1246,35 +1218,12 @@
       flex-shrink: 0;
     }
 
-    .skin-badge.css {
-      background: rgba(59, 130, 246, 0.2);
-      color: #93c5fd;
-      border: 1px solid rgba(59, 130, 246, 0.4);
-    }
+    .skin-badge.css { background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4); }
+    .skin-badge.html { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.4); }
+    .skin-badge.json { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.4); }
 
-    .skin-badge.html {
-      background: rgba(168, 85, 247, 0.2);
-      color: #d8b4fe;
-      border: 1px solid rgba(168, 85, 247, 0.4);
-    }
-
-    .skin-badge.json {
-      background: rgba(16, 185, 129, 0.2);
-      color: #6ee7b7;
-      border: 1px solid rgba(16, 185, 129, 0.4);
-    }
-
-    .skin-meta {
-      font-size: 11px;
-      color: #8f9bb3;
-    }
-
-    .skin-actions {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      flex-shrink: 0;
-    }
+    .skin-meta { font-size: 11px; color: #8f9bb3; }
+    .skin-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
 
     .btn-xs {
       border: 1px solid #2f3b52;
@@ -1354,6 +1303,7 @@
       align-items: center;
     }
   </style>
+  <link rel="stylesheet" href="/features.css" />
   <link rel="stylesheet" id="serverActiveSkinLink" href="/api/ui/active.css" />
   <style id="dynamicUiStyle"></style>
   <script>
@@ -1373,7 +1323,7 @@
       <button type="button" class="btn-xs primary" id="disableActiveSkinBannerBtn">Tắt Custom UI đang bật</button>
     </div>
 
-    <!-- Thanh cài đặt trên cùng (thu gọn được) -->
+    <!-- Thanh trên cùng + Huy hiệu Token Google AI Studio + Thanh Đa Tab -->
     <header class="top-bar">
       <div class="top-bar-header">
         <div class="brand-group" id="toggleSettingsArea" title="Chạm để đóng/mở cài đặt">
@@ -1387,8 +1337,16 @@
           </div>
         </div>
         <div class="header-actions">
-          <button type="button" class="btn btn-new-session" id="newSessionTopBtn" title="Tạo phiên hội thoại mới">
-            + Phiên mới
+          <button type="button" class="token-badge-btn" id="tokenBadgeBtn" title="Chi tiết Context Window &amp; nén ngữ cảnh">
+            <span class="token-coin">🪙</span>
+            <span class="token-text-compact" id="tokenBadgeCompact">0 / 1M</span>
+            <span class="token-text-full" id="tokenBadgeFull">0 / 1M</span>
+          </button>
+          <button type="button" class="btn btn-new-session" id="newSessionTopBtn" title="Làm mới phiên của Tab hiện tại">
+            + Mới
+          </button>
+          <button type="button" class="btn btn-ghost" id="openSubagentModalTopBtn" title="Quản lý Subagents &amp; Model tùy chỉnh">
+            🤖
           </button>
           <button type="button" class="btn btn-ghost" id="openUiModalBtn" title="Tùy chỉnh Hình nền &amp; Custom UI">
             🎨
@@ -1399,9 +1357,70 @@
         </div>
       </div>
 
+      <!-- Popover Chi tiết Context Window Token -->
+      <div class="token-popover" id="tokenPopover" role="dialog" aria-label="Chi tiết Context Window">
+        <div class="token-pop-header">
+          <span class="token-pop-title">🪙 Context Window hiện tại</span>
+          <button type="button" class="btn-xs" id="closeTokenPopoverBtn">✕</button>
+        </div>
+        <div class="token-progress-track">
+          <div class="token-progress-fill" id="tokenProgressFill"></div>
+        </div>
+        <div class="token-pop-grid">
+          <div class="token-pop-row">
+            <span>Tổng token trong phiên</span>
+            <strong id="tokPopTotal">0 / 1,048,576</strong>
+          </div>
+          <div class="token-pop-row">
+            <span>Cache nhớ (cache_read)</span>
+            <strong id="tokPopCacheRead">0</strong>
+          </div>
+          <div class="token-pop-row">
+            <span>Input mới</span>
+            <strong id="tokPopInput">0</strong>
+          </div>
+          <div class="token-pop-row">
+            <span>Output</span>
+            <strong id="tokPopOutput">0</strong>
+          </div>
+          <div class="token-pop-row">
+            <span>Thinking</span>
+            <strong id="tokPopThinking">0</strong>
+          </div>
+          <div class="token-pop-row" id="tokPopDraftRow" style="display:none;">
+            <span>Đang gõ (ước tính)</span>
+            <strong id="tokPopDraft">+0</strong>
+          </div>
+          <div class="token-pop-row">
+            <span>% giới hạn</span>
+            <strong id="tokPopPercent">0.0%</strong>
+          </div>
+        </div>
+        <div class="token-pop-actions">
+          <button type="button" class="btn-xs primary" id="sendCompactNowBtn" style="flex:1;padding:7px 8px;">
+            ⚡ Gửi ngay /compact
+          </button>
+          <button type="button" class="btn-xs" id="fillCompactBtn" style="padding:7px 8px;">
+            ✍️ Điền
+          </button>
+        </div>
+      </div>
+
+      <!-- Thanh Đa Tab ngay dưới .top-bar-header -->
+      <div class="tab-bar-strip" id="tabBarStrip">
+        <div class="open-tabs-scroll" id="openTabsStrip"></div>
+        <div class="tab-bar-actions">
+          <button type="button" class="tab-action-btn" id="newTabBtn" title="Mở Tab hội thoại mới">+</button>
+          <button type="button" class="tab-action-btn" id="openTabsDrawerBtn" title="Ngăn Lịch sử &amp; Kho lưu trữ Tab">
+            📚 <span id="tabsCountBadge">1</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bảng Cài đặt thu gọn -->
       <div class="settings-panel" id="settingsPanel">
         <div class="field-group">
-          <label class="field-label" for="cwdInput">Thư mục làm việc (cwd)</label>
+          <label class="field-label" for="cwdInput">Thư mục làm việc (cwd của Tab hiện tại)</label>
           <input
             type="text"
             id="cwdInput"
@@ -1424,6 +1443,7 @@
             <select id="modelSelect" class="select-control">
               <option value="Auto">Auto (Mặc định)</option>
             </select>
+            <button type="button" class="btn" id="openCustomModelsBtn" title="Thêm / xóa Model tùy chỉnh">+ Model</button>
             <button type="button" class="btn btn-icon" id="refreshModelsBtn" title="Làm mới danh sách model">
               <span id="refreshIcon">↻</span>
             </button>
@@ -1452,12 +1472,32 @@
           </div>
         </div>
 
+        <div class="field-group settings-storage-box">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span id="attachmentsStatsText">📎 Kho đính kèm: Đang kiểm tra...</span>
+            <button type="button" class="btn-xs danger" id="cleanupAttachmentsBtn">🧹 Dọn file đính kèm cũ</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:7px;margin-top:7px;cursor:pointer;color:#cbd5e1;">
+            <input type="checkbox" id="copyAttachToCwdToggle" style="width:16px;height:16px;accent-color:var(--accent);" />
+            Chép thêm bản sao file đính kèm vào <code>&lt;cwd&gt;/.agy-uploads/</code>
+          </label>
+        </div>
+
         <div class="field-group settings-grid-2">
+          <button type="button" class="btn" id="openSubagentsFromSettingsBtn" style="width: 100%;">
+            🤖 Subagents &amp; Models
+          </button>
           <button type="button" class="btn" id="openUiFromSettingsBtn" style="width: 100%;">
             🎨 Hình nền &amp; Custom UI
           </button>
+        </div>
+
+        <div class="field-group settings-grid-2">
           <button type="button" class="btn btn-new-session" id="newSessionPanelBtn" style="width: 100%;">
             🗑️ Xóa &amp; Phiên mới
+          </button>
+          <button type="button" class="btn" id="restartServerBtn" style="width: 100%; border-color: rgba(245, 158, 11, 0.45); color: #fde68a;">
+            🔄 Khởi động lại Server
           </button>
         </div>
       </div>
@@ -1469,7 +1509,7 @@
         <div class="empty-icon">⚡</div>
         <h2 class="empty-title">Sẵn sàng điều khiển AGY</h2>
         <p class="empty-desc">
-          Chọn thư mục, chế độ ở thanh trên hoặc chạm nút lệnh nhanh bên dưới để bắt đầu.
+          Mở nhiều Tab song song, đính kèm ảnh/tài liệu bằng 📎, gõ <code>/</code> để chọn lệnh hoặc <code>@coder</code> để gọi Subagent.
         </p>
       </div>
       <div id="messagesList"></div>
@@ -1479,17 +1519,187 @@
 
     <!-- Khu vực nhập lệnh dưới cùng -->
     <footer class="bottom-dock">
+      <!-- Menu nổi gợi ý lệnh / và @subagent -->
+      <div class="slash-menu-popup" id="slashMenuPopup" role="listbox"></div>
+
       <div class="quick-bar" id="quickBar"></div>
+      <div class="pending-attachments-bar" id="pendingAttachmentsBar"></div>
+
       <div class="composer-row">
+        <button type="button" class="attach-btn" id="attachFileBtn" title="Đính kèm ảnh, code, PDF, tài liệu (tối đa 50MB/file)">📎</button>
+        <input type="file" id="chatAttachmentInput" multiple hidden />
         <textarea
           id="promptInput"
           class="prompt-input"
           rows="1"
-          placeholder="Nhập yêu cầu cho AGY..."
+          placeholder="Nhập yêu cầu (/ lệnh, @subagent)..."
         ></textarea>
         <button type="button" id="sendOrStopBtn" class="action-btn send">Gửi</button>
       </div>
     </footer>
+  </div>
+
+  <!-- Hộp thoại Ngăn Lịch sử & Kho Lưu trữ Tab (📚) -->
+  <div class="ui-modal-backdrop" id="tabsModalBackdrop" aria-hidden="true">
+    <div class="ui-modal" role="dialog" aria-label="Ngăn Lịch sử và Kho lưu trữ Tab">
+      <div class="ui-modal-header">
+        <div class="ui-modal-title">📚 Lịch sử &amp; Kho lưu trữ Tab</div>
+        <button type="button" class="btn-xs" id="closeTabsModalBtn">Đóng ✕</button>
+      </div>
+      <div class="ui-modal-body">
+        <div class="inline-row" style="margin-bottom: 10px;">
+          <input
+            type="search"
+            id="tabsSearchInput"
+            class="input-control"
+            placeholder="🔍 Tìm theo tiêu đề, thư mục, session..."
+            style="min-height: 38px; padding: 7px 10px;"
+          />
+          <button type="button" class="btn btn-new-session" id="newTabInDrawerBtn" style="flex-shrink:0;">+ Tab mới</button>
+        </div>
+        <div class="filter-pills" id="tabsFilterGroup">
+          <button type="button" class="filter-pill-btn active" data-filter="all">Tất cả</button>
+          <button type="button" class="filter-pill-btn" data-filter="open">Đang mở</button>
+          <button type="button" class="filter-pill-btn" data-filter="archived">Kho lưu trữ</button>
+        </div>
+        <div id="tabsArchiveList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại Quản lý Subagents & Model Tùy chỉnh (🤖) -->
+  <div class="ui-modal-backdrop" id="subagentModalBackdrop" aria-hidden="true">
+    <div class="ui-modal" role="dialog" aria-label="Quản lý Subagents và Model tùy chỉnh">
+      <div class="ui-modal-header">
+        <div class="ui-modal-title">🤖 Subagents &amp; Model Tùy chỉnh</div>
+        <button type="button" class="btn-xs" id="closeSubagentModalBtn">Đóng ✕</button>
+      </div>
+
+      <div class="ui-tabs cols-2" id="saModalTabs">
+        <button type="button" class="ui-tab-btn active" data-satab="agents">🤖 Subagents (@handle)</button>
+        <button type="button" class="ui-tab-btn" data-satab="models">🧠 Model tùy chỉnh</button>
+      </div>
+
+      <div class="ui-modal-body">
+        <!-- PANE 1: SUBAGENTS -->
+        <div class="ui-pane active" id="saPane_agents">
+          <div class="ui-section">
+            <div class="ui-section-title">
+              <span>Danh sách Subagent (chạy one-shot cô lập phiên)</span>
+              <button type="button" class="btn-xs" id="resetStarterSubagentsBtn">Khôi phục mẫu</button>
+            </div>
+            <div class="skin-list" id="subagentsList"></div>
+          </div>
+
+          <div class="ui-section">
+            <div class="ui-section-title">
+              <span>✍️ Tạo mới / Chỉnh sửa Subagent</span>
+            </div>
+            <input type="hidden" id="saEditIdInput" value="" />
+            <div class="field-group settings-grid-2">
+              <div>
+                <label class="field-label" for="saHandleInput">Handle (@tên)</label>
+                <input type="text" id="saHandleInput" class="input-control" placeholder="vd: @coder" />
+              </div>
+              <div>
+                <label class="field-label" for="saNameInput">Tên hiển thị</label>
+                <input type="text" id="saNameInput" class="input-control" placeholder="vd: Chuyên gia Code" />
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="saModelSelect">Model cho Subagent</label>
+              <select id="saModelSelect" class="select-control">
+                <option value="Auto">Auto (Theo Tab hiện tại / Mặc định)</option>
+              </select>
+            </div>
+
+            <div class="field-group settings-grid-2">
+              <div>
+                <label class="field-label" for="saModeSelect">Mode</label>
+                <select id="saModeSelect" class="select-control">
+                  <option value="plan">plan</option>
+                  <option value="accept-edits">accept-edits</option>
+                  <option value="auto" selected>auto</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="saEffortSelect">Effort</label>
+                <select id="saEffortSelect" class="select-control">
+                  <option value="Default">Default</option>
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high" selected>high</option>
+                  <option value="xhigh">xhigh</option>
+                  <option value="max">max</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="saSystemPromptInput">System Prompt / Chỉ dẫn vai trò</label>
+              <textarea
+                id="saSystemPromptInput"
+                class="code-textarea"
+                placeholder="Mô tả vai trò, quy tắc làm việc của Subagent..."
+                style="min-height: 86px;"
+              ></textarea>
+            </div>
+
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#cbd5e1;margin-bottom:10px;cursor:pointer;">
+              <input type="checkbox" id="saIncludeContextToggle" checked style="width:17px;height:17px;accent-color:var(--accent);" />
+              Đính kèm tóm tắt hội thoại gần nhất của Tab hiện tại
+            </label>
+
+            <div class="inline-row">
+              <button type="button" class="btn" id="saveSubagentBtn" style="flex:1;background:var(--accent);border-color:var(--accent);color:#fff;">
+                💾 Lưu Subagent
+              </button>
+              <button type="button" class="btn" id="clearSubagentFormBtn">Làm mới form</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANE 2: CUSTOM MODELS -->
+        <div class="ui-pane" id="saPane_models">
+          <div class="ui-section">
+            <div class="ui-section-title">
+              <span>Thêm ID Model thủ công (gộp vào danh sách Model toàn cục)</span>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="customModelIdInput">Model ID (chỉ chứa chữ, số, <code>. _ : / -</code>)</label>
+              <input
+                type="text"
+                id="customModelIdInput"
+                class="input-control"
+                placeholder="vd: gemini-2.5-pro hoặc claude-sonnet-4-5"
+                spellcheck="false"
+              />
+            </div>
+            <div class="field-group settings-grid-2">
+              <div>
+                <label class="field-label" for="customModelLabelInput">Nhãn hiển thị (tùy chọn)</label>
+                <input type="text" id="customModelLabelInput" class="input-control" placeholder="vd: Claude Sonnet 4.5" />
+              </div>
+              <div>
+                <label class="field-label" for="customModelMaxTokensInput">Trần Context (tùy chọn)</label>
+                <input type="number" id="customModelMaxTokensInput" class="input-control" placeholder="1048576 / 200000" min="1024" />
+              </div>
+            </div>
+            <button type="button" class="btn" id="addCustomModelBtn" style="width:100%;background:var(--accent);border-color:var(--accent);color:#fff;">
+              + Lưu Model Tùy chỉnh
+            </button>
+          </div>
+
+          <div class="ui-section">
+            <div class="ui-section-title">
+              <span>Danh sách Model tự thêm trên Server</span>
+            </div>
+            <div class="skin-list" id="customModelsList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Hộp thoại Hình nền & Custom UI lưu trên Server -->
@@ -1726,9 +1936,14 @@
         sessionId: 'pocket_agy_session_id',
         quickPrompts: 'pocket_agy_quick_prompts',
         messages: 'pocket_agy_messages',
+        activeTurn: 'pocket_agy_active_turn',
+        activeTabId: 'pocket_agy_active_tab_id',
+        copyAttachToCwd: 'pocket_agy_copy_attach_cwd',
+        legacyMigrated: 'pocket_agy_v2_tabs_migrated',
       };
 
-      const DEFAULT_MODELS = [{ id: 'Auto', label: 'Auto (Mặc định)' }];
+      const MAX_CLIENT_ATTACHMENT_BYTES = 50 * 1024 * 1024; // 50MB/file
+      const DEFAULT_MODELS = [{ id: 'Auto', label: 'Auto (Mặc định)', maxContextTokens: 1048576 }];
 
       const DEFAULT_QUICK_PROMPTS = [
         'Tóm tắt cấu trúc dự án này',
@@ -1736,6 +1951,18 @@
         'Tìm lỗi tiềm ẩn và đề xuất cách sửa',
         'Chạy test và giải thích kết quả',
         'Tiếp tục',
+      ];
+
+      const SLASH_COMMANDS = [
+        { cmd: '/compact', desc: 'Nén gọn lịch sử hội thoại để giải phóng Context Window' },
+        { cmd: '/plan', desc: 'Lập kế hoạch chi tiết từng bước trước khi thực thi' },
+        { cmd: '/boost', desc: 'Suy luận sâu đa chiều, lập chiến lược & kiểm chứng kỹ' },
+        { cmd: '/goal', desc: 'Chạy tự chủ bền bỉ cho tới khi đạt trọn vẹn mục tiêu' },
+        { cmd: '/learn', desc: 'Ghi nhớ quy tắc / kinh nghiệm vừa xử lý cho các phiên sau' },
+        { cmd: '/grill-me', desc: 'Phỏng vấn tương tác để chốt thiết kế trước khi code' },
+        { cmd: '/teamwork', desc: 'Phối hợp nhóm tác tử tự chủ cho dự án lớn' },
+        { cmd: '/browser', desc: 'Tương tác hoặc kiểm thử giao diện web trên trình duyệt' },
+        { cmd: '/schedule', desc: 'Đặt lịch chạy định kỳ hoặc hẹn giờ tác vụ' },
       ];
 
       // ===== Cấu hình Marked an toàn chống XSS & hỗ trợ nút Copy trên khối code =====
@@ -1805,10 +2032,97 @@
           try {
             return window.marked.parse(mdText);
           } catch {
-            // Fallback bên dưới nếu marked gặp lỗi
+            // Fallback bên dưới
           }
         }
         return '<p>' + escapeHtml(mdText).replace(/\n/g, '<br/>') + '</p>';
+      }
+
+      function emptyBreakdown() {
+        return {
+          contextTokens: 0,
+          cacheReadTokens: 0,
+          cacheCreationTokens: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          thinkingTokens: 0,
+        };
+      }
+
+      /**
+       * Công thức chuẩn từ wire protocol của agy:
+       * contextTokens = (u.cache_read_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0) + (u.output_tokens || 0)
+       * Cập nhật GHI ĐÈ theo bước mới nhất có usage, TUYỆT ĐỐI KHÔNG cộng dồn!
+       */
+      function extractContextUsage(u) {
+        if (!u || typeof u !== 'object') return null;
+        const hasAny =
+          u.cache_read_tokens !== undefined ||
+          u.cache_creation_input_tokens !== undefined ||
+          u.input_tokens !== undefined ||
+          u.output_tokens !== undefined ||
+          u.total_tokens !== undefined;
+        if (!hasAny) return null;
+
+        const cacheReadTokens = Math.max(0, Math.round(Number(u.cache_read_tokens) || 0));
+        const cacheCreationTokens = Math.max(0, Math.round(Number(u.cache_creation_input_tokens) || 0));
+        const inputTokens = Math.max(0, Math.round(Number(u.input_tokens) || 0));
+        const outputTokens = Math.max(0, Math.round(Number(u.output_tokens) || 0));
+        const thinkingTokens = Math.max(0, Math.round(Number(u.thinking_tokens) || 0));
+
+        let contextTokens = cacheReadTokens + cacheCreationTokens + inputTokens + outputTokens;
+        if (contextTokens === 0 && typeof u.total_tokens === 'number' && u.total_tokens > 0) {
+          contextTokens = Math.max(0, Math.round(u.total_tokens));
+        }
+        if (contextTokens <= 0) return null;
+
+        return {
+          contextTokens,
+          cacheReadTokens,
+          cacheCreationTokens,
+          inputTokens,
+          outputTokens,
+          thinkingTokens,
+        };
+      }
+
+      function getModelContextLimit(modelId) {
+        const target = modelId || 'Auto';
+        const found = state.modelsList.find((m) => m && m.id === target);
+        if (found && Number(found.maxContextTokens) > 0) {
+          return Math.round(Number(found.maxContextTokens));
+        }
+        if (/claude/i.test(target)) return 200000;
+        return 1048576;
+      }
+
+      function formatCompactTokens(n) {
+        const num = Math.max(0, Math.round(Number(n) || 0));
+        if (num === 0) return '0';
+        if (num === 1048576 || num === 1000000) return '1M';
+        if (num >= 1000000) {
+          if (num % 1048576 === 0) return (num / 1048576) + 'M';
+          return (num / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+        }
+        if (num >= 1000) {
+          return (num / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+        }
+        return String(num);
+      }
+
+      function formatBytes(bytes) {
+        const n = Number(bytes) || 0;
+        if (n < 1024) return n + ' B';
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+        return (n / (1024 * 1024)).toFixed(2) + ' MB';
+      }
+
+      function formatRelativeTime(epochMs) {
+        const diffSec = Math.max(0, Math.floor((Date.now() - (Number(epochMs) || Date.now())) / 1000));
+        if (diffSec < 60) return 'vừa xong';
+        if (diffSec < 3600) return Math.floor(diffSec / 60) + ' phút trước';
+        if (diffSec < 86400) return Math.floor(diffSec / 3600) + ' giờ trước';
+        return Math.floor(diffSec / 86400) + ' ngày trước';
       }
 
       // ===== Phần tử DOM =====
@@ -1816,12 +2130,65 @@
         statusDot: document.getElementById('statusDot'),
         sessionBadge: document.getElementById('sessionBadge'),
         summaryLine: document.getElementById('summaryLine'),
+        tokenBadgeBtn: document.getElementById('tokenBadgeBtn'),
+        tokenBadgeCompact: document.getElementById('tokenBadgeCompact'),
+        tokenBadgeFull: document.getElementById('tokenBadgeFull'),
+        tokenPopover: document.getElementById('tokenPopover'),
+        closeTokenPopoverBtn: document.getElementById('closeTokenPopoverBtn'),
+        tokenProgressFill: document.getElementById('tokenProgressFill'),
+        tokPopTotal: document.getElementById('tokPopTotal'),
+        tokPopCacheRead: document.getElementById('tokPopCacheRead'),
+        tokPopInput: document.getElementById('tokPopInput'),
+        tokPopOutput: document.getElementById('tokPopOutput'),
+        tokPopThinking: document.getElementById('tokPopThinking'),
+        tokPopDraftRow: document.getElementById('tokPopDraftRow'),
+        tokPopDraft: document.getElementById('tokPopDraft'),
+        tokPopPercent: document.getElementById('tokPopPercent'),
+        sendCompactNowBtn: document.getElementById('sendCompactNowBtn'),
+        fillCompactBtn: document.getElementById('fillCompactBtn'),
+        tabBarStrip: document.getElementById('tabBarStrip'),
+        openTabsStrip: document.getElementById('openTabsStrip'),
+        newTabBtn: document.getElementById('newTabBtn'),
+        openTabsDrawerBtn: document.getElementById('openTabsDrawerBtn'),
+        tabsCountBadge: document.getElementById('tabsCountBadge'),
+        tabsModalBackdrop: document.getElementById('tabsModalBackdrop'),
+        closeTabsModalBtn: document.getElementById('closeTabsModalBtn'),
+        tabsSearchInput: document.getElementById('tabsSearchInput'),
+        tabsFilterGroup: document.getElementById('tabsFilterGroup'),
+        newTabInDrawerBtn: document.getElementById('newTabInDrawerBtn'),
+        tabsArchiveList: document.getElementById('tabsArchiveList'),
+        openSubagentModalTopBtn: document.getElementById('openSubagentModalTopBtn'),
+        openSubagentsFromSettingsBtn: document.getElementById('openSubagentsFromSettingsBtn'),
+        openCustomModelsBtn: document.getElementById('openCustomModelsBtn'),
+        subagentModalBackdrop: document.getElementById('subagentModalBackdrop'),
+        closeSubagentModalBtn: document.getElementById('closeSubagentModalBtn'),
+        saModalTabs: document.getElementById('saModalTabs'),
+        saPaneAgents: document.getElementById('saPane_agents'),
+        saPaneModels: document.getElementById('saPane_models'),
+        subagentsList: document.getElementById('subagentsList'),
+        resetStarterSubagentsBtn: document.getElementById('resetStarterSubagentsBtn'),
+        saEditIdInput: document.getElementById('saEditIdInput'),
+        saHandleInput: document.getElementById('saHandleInput'),
+        saNameInput: document.getElementById('saNameInput'),
+        saModelSelect: document.getElementById('saModelSelect'),
+        saModeSelect: document.getElementById('saModeSelect'),
+        saEffortSelect: document.getElementById('saEffortSelect'),
+        saSystemPromptInput: document.getElementById('saSystemPromptInput'),
+        saIncludeContextToggle: document.getElementById('saIncludeContextToggle'),
+        saveSubagentBtn: document.getElementById('saveSubagentBtn'),
+        clearSubagentFormBtn: document.getElementById('clearSubagentFormBtn'),
+        customModelIdInput: document.getElementById('customModelIdInput'),
+        customModelLabelInput: document.getElementById('customModelLabelInput'),
+        customModelMaxTokensInput: document.getElementById('customModelMaxTokensInput'),
+        addCustomModelBtn: document.getElementById('addCustomModelBtn'),
+        customModelsList: document.getElementById('customModelsList'),
         toggleSettingsArea: document.getElementById('toggleSettingsArea'),
         toggleSettingsBtn: document.getElementById('toggleSettingsBtn'),
         settingsChevron: document.getElementById('settingsChevron'),
         settingsPanel: document.getElementById('settingsPanel'),
         newSessionTopBtn: document.getElementById('newSessionTopBtn'),
         newSessionPanelBtn: document.getElementById('newSessionPanelBtn'),
+        restartServerBtn: document.getElementById('restartServerBtn'),
         cwdInput: document.getElementById('cwdInput'),
         cwdChips: document.getElementById('cwdChips'),
         modelSelect: document.getElementById('modelSelect'),
@@ -1829,30 +2196,85 @@
         refreshIcon: document.getElementById('refreshIcon'),
         modeSelect: document.getElementById('modeSelect'),
         effortSelect: document.getElementById('effortSelect'),
+        attachmentsStatsText: document.getElementById('attachmentsStatsText'),
+        cleanupAttachmentsBtn: document.getElementById('cleanupAttachmentsBtn'),
+        copyAttachToCwdToggle: document.getElementById('copyAttachToCwdToggle'),
         chatViewport: document.getElementById('chatViewport'),
         emptyState: document.getElementById('emptyState'),
         messagesList: document.getElementById('messagesList'),
         scrollBottomBtn: document.getElementById('scrollBottomBtn'),
+        slashMenuPopup: document.getElementById('slashMenuPopup'),
         quickBar: document.getElementById('quickBar'),
+        pendingAttachmentsBar: document.getElementById('pendingAttachmentsBar'),
+        attachFileBtn: document.getElementById('attachFileBtn'),
+        chatAttachmentInput: document.getElementById('chatAttachmentInput'),
         promptInput: document.getElementById('promptInput'),
         sendOrStopBtn: document.getElementById('sendOrStopBtn'),
         toast: document.getElementById('toast'),
       };
 
-      // ===== Trạng thái ứng dụng =====
+      // ===== Trạng thái ứng dụng Đa Tab =====
       const state = {
+        activeTabId: localStorage.getItem(STORAGE_KEYS.activeTabId) || '',
+        tabs: [],
+        messagesByTab: new Map(), // tabId -> Array<message>
+        tabRunners: new Map(), // tabId -> runner đang stream cô lập
+        runningTabIds: new Set(),
+        tabsDrawerFilter: 'all',
         cwd: localStorage.getItem(STORAGE_KEYS.cwd) || '/root/pocket-agy',
         model: localStorage.getItem(STORAGE_KEYS.model) || 'Auto',
-        mode: localStorage.getItem(STORAGE_KEYS.mode) || 'plan',
+        mode: localStorage.getItem(STORAGE_KEYS.mode) || 'auto',
         effort: localStorage.getItem(STORAGE_KEYS.effort) || 'Default',
-        sessionId: localStorage.getItem(STORAGE_KEYS.sessionId) || '',
+        sessionId: '',
+        contextTokens: 0,
+        tokenBreakdown: emptyBreakdown(),
+        modelsList: DEFAULT_MODELS.slice(),
+        customModels: [],
+        subagents: [],
+        pendingAttachments: [], // [{ tempId, uploading, id, name, size, mime, isImage, previewUrl }]
+        copyAttachToCwd: localStorage.getItem(STORAGE_KEYS.copyAttachToCwd) === '1',
         quickPrompts: loadQuickPrompts(),
         editingQuickPrompts: false,
-        isStreaming: false,
-        abortController: null,
+        wakeLockSentinel: null,
         stickToBottom: true,
-        historyRecords: loadSavedMessages(),
+        slashMenuItems: [],
+        slashActiveIndex: 0,
+        serverBootId: '',
       };
+
+      function isActiveTabStreaming() {
+        return Boolean(state.activeTabId && state.tabRunners.has(state.activeTabId));
+      }
+
+      function hasAnyStreamingTab() {
+        return state.tabRunners.size > 0 || state.runningTabIds.size > 0;
+      }
+
+      async function acquireScreenWakeLock() {
+        if (!hasAnyStreamingTab() || document.visibilityState !== 'visible') return;
+        if (!navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') return;
+        if (state.wakeLockSentinel && !state.wakeLockSentinel.released) return;
+        try {
+          const sentinel = await navigator.wakeLock.request('screen');
+          state.wakeLockSentinel = sentinel;
+          sentinel.addEventListener('release', () => {
+            if (state.wakeLockSentinel === sentinel) {
+              state.wakeLockSentinel = null;
+            }
+          });
+        } catch {
+          // ignore
+        }
+      }
+
+      function releaseScreenWakeLockIfIdle() {
+        if (hasAnyStreamingTab()) return;
+        const sentinel = state.wakeLockSentinel;
+        state.wakeLockSentinel = null;
+        if (sentinel && typeof sentinel.release === 'function') {
+          sentinel.release().catch(() => {});
+        }
+      }
 
       function loadQuickPrompts() {
         try {
@@ -1876,46 +2298,107 @@
         }
       }
 
-      function loadSavedMessages() {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEYS.messages);
-          if (!raw) return [];
-          const parsed = JSON.parse(raw);
-          return Array.isArray(parsed) ? parsed.slice(-30) : [];
-        } catch {
-          return [];
-        }
-      }
-
-      function persistMessagesSnapshot() {
-        try {
-          const trimmed = state.historyRecords.slice(-24).map((m) => ({
-            role: m.role,
-            text: (m.text || '').slice(0, 24000),
-            logs: Array.isArray(m.logs) ? m.logs.slice(-40) : [],
-            notice: m.notice || '',
-            meta: m.meta || '',
-          }));
-          localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(trimmed));
-        } catch {
-          try {
-            localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(state.historyRecords.slice(-6)));
-          } catch {
-            // ignore
-          }
-        }
-      }
-
       let toastTimer = null;
-      function showToast(msg) {
+      function showToast(msg, durationMs = 2200) {
         els.toast.textContent = msg;
         els.toast.classList.add('show');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2000);
+        toastTimer = setTimeout(() => els.toast.classList.remove('show'), durationMs);
       }
 
-      // ===== Đồng bộ Header & Cài đặt =====
+      function getCurrentTabMeta() {
+        return state.tabs.find((t) => t.id === state.activeTabId) || null;
+      }
+
+      // ===== HIỂN THỊ TOKEN KIỂU GOOGLE AI STUDIO TRÊN HEADER =====
+      function updateTokenDisplay() {
+        const tab = getCurrentTabMeta();
+        const baseTokens = tab ? (Number(tab.contextTokens) || 0) : (Number(state.contextTokens) || 0);
+        const bd = (tab && tab.tokenBreakdown) ? tab.tokenBreakdown : (state.tokenBreakdown || emptyBreakdown());
+        const activeModel = tab ? tab.model : state.model;
+        const limit = getModelContextLimit(activeModel);
+
+        const rawInputText = els.promptInput.value || '';
+        const draftTokens = rawInputText.length > 0 ? Math.ceil(rawInputText.length / 3.8) : 0;
+        const displayedTokens = baseTokens + draftTokens;
+        const approxPrefix = draftTokens > 0 ? '~' : '';
+
+        const compactLimit = formatCompactTokens(limit);
+        if (displayedTokens === 0) {
+          els.tokenBadgeCompact.textContent = `0 / ${compactLimit}`;
+          els.tokenBadgeFull.textContent = `0 / ${compactLimit}`;
+        } else {
+          els.tokenBadgeCompact.textContent = `${approxPrefix}${formatCompactTokens(displayedTokens)} / ${compactLimit}`;
+          els.tokenBadgeFull.textContent = `${approxPrefix}${displayedTokens.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}`;
+        }
+
+        const ratio = limit > 0 ? displayedTokens / limit : 0;
+        const isDanger = displayedTokens > 200000 || ratio > 0.85;
+        const isWarn = !isDanger && (displayedTokens > 130000 || ratio > 0.65);
+
+        els.tokenBadgeBtn.classList.toggle('danger', isDanger);
+        els.tokenBadgeBtn.classList.toggle('warn', isWarn);
+
+        // Cập nhật nội dung Popover chi tiết
+        const pct = Math.min(100, Math.max(0, ratio * 100));
+        els.tokenProgressFill.style.width = `${pct.toFixed(1)}%`;
+        els.tokenProgressFill.classList.toggle('danger', isDanger);
+        els.tokenProgressFill.classList.toggle('warn', isWarn);
+
+        els.tokPopTotal.textContent = `${baseTokens.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}`;
+        const cacheExtra = bd.cacheCreationTokens > 0
+          ? ` (+${bd.cacheCreationTokens.toLocaleString('en-US')} tạo cache)`
+          : '';
+        els.tokPopCacheRead.textContent = `${(bd.cacheReadTokens || 0).toLocaleString('en-US')}${cacheExtra}`;
+        els.tokPopInput.textContent = (bd.inputTokens || 0).toLocaleString('en-US');
+        els.tokPopOutput.textContent = (bd.outputTokens || 0).toLocaleString('en-US');
+        els.tokPopThinking.textContent = (bd.thinkingTokens || 0).toLocaleString('en-US');
+
+        if (draftTokens > 0) {
+          els.tokPopDraftRow.style.display = 'flex';
+          els.tokPopDraft.textContent = `+${draftTokens.toLocaleString('en-US')}`;
+        } else {
+          els.tokPopDraftRow.style.display = 'none';
+        }
+
+        const warnNote = isDanger
+          ? ' · Sắp chạm ngưỡng 256k!'
+          : (isWarn ? ' · Nên cân nhắc /compact' : '');
+        els.tokPopPercent.textContent = `${(ratio * 100).toFixed(1)}%${warnNote}`;
+      }
+
+      // ===== ĐỒNG BỘ HEADER, COMPOSER & CÀI ĐẶT =====
+      function syncComposerActionState() {
+        const streamingHere = isActiveTabStreaming();
+        els.statusDot.classList.toggle('busy', hasAnyStreamingTab());
+
+        if (streamingHere) {
+          els.sendOrStopBtn.className = 'action-btn stop';
+          els.sendOrStopBtn.textContent = 'Dừng';
+          els.sendOrStopBtn.disabled = false;
+          acquireScreenWakeLock();
+        } else {
+          els.sendOrStopBtn.className = 'action-btn send';
+          els.sendOrStopBtn.textContent = 'Gửi';
+          const uploadingAny = state.pendingAttachments.some((a) => a.uploading);
+          const hasReadyAttach = state.pendingAttachments.some((a) => !a.uploading && a.id);
+          els.sendOrStopBtn.disabled = uploadingAny || (!els.promptInput.value.trim() && !hasReadyAttach);
+          releaseScreenWakeLockIfIdle();
+        }
+      }
+
       function syncHeaderSummary() {
+        const tab = getCurrentTabMeta();
+        if (tab) {
+          state.cwd = tab.cwd || state.cwd;
+          state.model = tab.model || state.model;
+          state.mode = tab.mode || state.mode;
+          state.effort = tab.effort || state.effort;
+          state.sessionId = tab.sessionId || '';
+          state.contextTokens = Number(tab.contextTokens) || 0;
+          state.tokenBreakdown = tab.tokenBreakdown || emptyBreakdown();
+        }
+
         if (state.sessionId) {
           els.sessionBadge.textContent = '#' + state.sessionId.slice(0, 8);
           els.sessionBadge.title = 'Session ID: ' + state.sessionId;
@@ -1924,30 +2407,57 @@
           els.sessionBadge.title = 'Chưa có phiên';
         }
 
-        const shortCwd = state.cwd.length > 24 ? '…' + state.cwd.slice(-22) : state.cwd;
+        const shortCwd = state.cwd.length > 22 ? '…' + state.cwd.slice(-20) : state.cwd;
         const modelLabel = state.model === 'Auto' ? 'Auto' : state.model;
         const effortPart = state.effort !== 'Default' ? ' · ' + state.effort : '';
         els.summaryLine.textContent = `${shortCwd} · ${state.mode} · ${modelLabel}${effortPart}`;
 
-        const chips = els.cwdChips.querySelectorAll('.chip');
-        chips.forEach((chip) => {
+        els.cwdInput.value = state.cwd;
+        if (['plan', 'accept-edits', 'auto'].includes(state.mode)) {
+          els.modeSelect.value = state.mode;
+        }
+        if (['Default', 'low', 'medium', 'high', 'xhigh', 'max'].includes(state.effort)) {
+          els.effortSelect.value = state.effort;
+        }
+        if (els.modelSelect.querySelector(`option[value="${CSS.escape ? CSS.escape(state.model) : state.model.replace(/"/g, '')}"]`)) {
+          els.modelSelect.value = state.model;
+        } else if (state.model) {
+          renderModelOptions(state.modelsList);
+        }
+
+        els.cwdChips.querySelectorAll('.chip').forEach((chip) => {
           chip.classList.toggle('active', chip.dataset.cwd === state.cwd);
         });
+
+        updateTokenDisplay();
+        syncComposerActionState();
       }
 
-      function setStreamingUi(streaming) {
-        state.isStreaming = streaming;
-        els.statusDot.classList.toggle('busy', streaming);
+      let metaPatchTimer = null;
+      function scheduleSaveActiveTabConfig() {
+        const tab = getCurrentTabMeta();
+        if (!tab) return;
+        tab.cwd = state.cwd;
+        tab.model = state.model;
+        tab.mode = state.mode;
+        tab.effort = state.effort;
 
-        if (streaming) {
-          els.sendOrStopBtn.className = 'action-btn stop';
-          els.sendOrStopBtn.textContent = 'Dừng';
-          els.sendOrStopBtn.disabled = false;
-        } else {
-          els.sendOrStopBtn.className = 'action-btn send';
-          els.sendOrStopBtn.textContent = 'Gửi';
-          els.sendOrStopBtn.disabled = !els.promptInput.value.trim();
-        }
+        clearTimeout(metaPatchTimer);
+        const targetId = tab.id;
+        const payload = {
+          id: targetId,
+          cwd: state.cwd,
+          model: state.model,
+          mode: state.mode,
+          effort: state.effort,
+        };
+        metaPatchTimer = setTimeout(() => {
+          fetch('/api/tabs', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          }).catch(() => {});
+        }, 250);
       }
 
       function toggleSettings(forceState) {
@@ -1957,46 +2467,452 @@
         els.settingsPanel.classList.toggle('open', nextOpen);
         els.toggleSettingsBtn.setAttribute('aria-expanded', String(nextOpen));
         els.settingsChevron.textContent = nextOpen ? '▴' : '▾';
-      }
-
-      function updateSessionId(newId) {
-        if (!newId || typeof newId !== 'string') return;
-        state.sessionId = newId;
-        localStorage.setItem(STORAGE_KEYS.sessionId, newId);
-        syncHeaderSummary();
-      }
-
-      async function resetSession() {
-        if (state.isStreaming) {
-          await stopCurrentRun();
-        } else {
-          fetch('/api/reset', { method: 'POST' }).catch(() => {});
+        if (nextOpen) {
+          els.tokenPopover.classList.remove('open');
+          refreshAttachmentsStats();
         }
-        state.sessionId = '';
-        state.historyRecords = [];
-        localStorage.removeItem(STORAGE_KEYS.sessionId);
-        localStorage.removeItem(STORAGE_KEYS.messages);
-        els.messagesList.innerHTML = '';
-        els.emptyState.style.display = 'flex';
-        syncHeaderSummary();
-        showToast('Đã tạo phiên mới');
       }
 
-      // ===== Nạp danh sách Models tức thì từ localStorage & cập nhật ngầm =====
+      // ===== QUẢN LÝ ĐA TAB & NGĂN LƯU TRỮ TRÊN SERVER =====
+      function applyServerTabsIndex(data) {
+        if (!data || typeof data !== 'object') return;
+        if (Array.isArray(data.tabs)) {
+          state.tabs = data.tabs;
+        }
+        if (Array.isArray(data.runningTabIds)) {
+          state.runningTabIds = new Set(data.runningTabIds);
+          for (const localTid of state.tabRunners.keys()) {
+            state.runningTabIds.add(localTid);
+          }
+        }
+        renderTabBar();
+        if (els.tabsModalBackdrop.classList.contains('open')) {
+          renderTabsArchiveList();
+        }
+      }
+
+      function renderTabBar() {
+        els.openTabsStrip.innerHTML = '';
+        const openTabs = state.tabs.filter((t) => !t.archived);
+        els.tabsCountBadge.textContent = String(state.tabs.length || 1);
+
+        openTabs.forEach((tab) => {
+          const isActive = tab.id === state.activeTabId;
+          const isRunning = state.runningTabIds.has(tab.id) || state.tabRunners.has(tab.id);
+
+          const pill = document.createElement('div');
+          pill.className = 'tab-pill' + (isActive ? ' active' : '');
+          pill.title = `${tab.title}\n${tab.cwd} · ${formatCompactTokens(tab.contextTokens || 0)} tokens`;
+
+          if (tab.pinned) {
+            const pinSpan = document.createElement('span');
+            pinSpan.textContent = '📌';
+            pinSpan.style.fontSize = '10.5px';
+            pill.appendChild(pinSpan);
+          }
+
+          if (isRunning) {
+            const spinner = document.createElement('span');
+            spinner.className = 'tab-run-spinner';
+            pill.appendChild(spinner);
+          }
+
+          const titleSpan = document.createElement('span');
+          titleSpan.className = 'tab-pill-title';
+          titleSpan.textContent = tab.title || 'Tab mới';
+          pill.appendChild(titleSpan);
+
+          pill.addEventListener('click', () => {
+            if (state.activeTabId !== tab.id) {
+              switchTab(tab.id);
+            }
+          });
+
+          pill.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            promptRenameTab(tab);
+          });
+
+          const closeBtn = document.createElement('button');
+          closeBtn.type = 'button';
+          closeBtn.className = 'tab-pill-close';
+          closeBtn.textContent = '✕';
+          closeBtn.title = 'Đóng Tab vào kho lưu trữ (📚)';
+          closeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            archiveOrRestoreTab(tab.id, true);
+          });
+
+          pill.appendChild(closeBtn);
+          els.openTabsStrip.appendChild(pill);
+        });
+      }
+
+      function renderTabsArchiveList() {
+        els.tabsArchiveList.innerHTML = '';
+        const q = (els.tabsSearchInput.value || '').trim().toLowerCase();
+        const filter = state.tabsDrawerFilter;
+
+        const filtered = state.tabs.filter((t) => {
+          if (filter === 'open' && t.archived) return false;
+          if (filter === 'archived' && !t.archived) return false;
+          if (!q) return true;
+          const hay = `${t.title || ''} ${t.cwd || ''} ${t.sessionId || ''} ${t.model || ''}`.toLowerCase();
+          return hay.includes(q);
+        });
+
+        if (filtered.length === 0) {
+          const empty = document.createElement('div');
+          empty.style.cssText = 'text-align:center;color:#8f9bb3;font-size:13px;padding:18px 8px;';
+          empty.textContent = 'Không có Tab nào khớp bộ lọc hiện tại.';
+          els.tabsArchiveList.appendChild(empty);
+          return;
+        }
+
+        filtered.forEach((tab) => {
+          const isCurrent = tab.id === state.activeTabId && !tab.archived;
+          const isRunning = state.runningTabIds.has(tab.id) || state.tabRunners.has(tab.id);
+
+          const card = document.createElement('div');
+          card.className = 'archive-tab-card' + (isCurrent ? ' active' : '');
+
+          const top = document.createElement('div');
+          top.className = 'archive-tab-top';
+
+          const titleEl = document.createElement('div');
+          titleEl.className = 'archive-tab-title';
+          titleEl.textContent = `${tab.pinned ? '📌 ' : ''}${tab.title || 'Tab mới'}`;
+
+          const stateBadge = document.createElement('span');
+          stateBadge.className = 'skin-badge ' + (tab.archived ? 'html' : 'json');
+          stateBadge.textContent = isRunning ? '⏳ Đang chạy' : (tab.archived ? 'Kho lưu trữ' : 'Đang mở');
+
+          top.appendChild(titleEl);
+          top.appendChild(stateBadge);
+
+          const meta = document.createElement('div');
+          meta.className = 'archive-tab-meta';
+          const sidPart = tab.sessionId ? `#${tab.sessionId.slice(0, 8)}` : 'Chưa có phiên';
+          meta.textContent = `🪙 ${formatCompactTokens(tab.contextTokens || 0)} · ${sidPart} · ${tab.cwd} · ${formatRelativeTime(tab.updatedAt)}`;
+
+          const actions = document.createElement('div');
+          actions.className = 'archive-tab-actions';
+
+          const openBtn = document.createElement('button');
+          openBtn.type = 'button';
+          openBtn.className = 'btn-xs primary';
+          openBtn.textContent = tab.archived ? '↩️ Khôi phục & Mở' : 'Mở Tab';
+          openBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setTabsDrawerOpen(false);
+            switchTab(tab.id);
+          });
+
+          const renameBtn = document.createElement('button');
+          renameBtn.type = 'button';
+          renameBtn.className = 'btn-xs';
+          renameBtn.textContent = '✏️ Đổi tên';
+          renameBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            promptRenameTab(tab);
+          });
+
+          const pinBtn = document.createElement('button');
+          pinBtn.type = 'button';
+          pinBtn.className = 'btn-xs';
+          pinBtn.textContent = tab.pinned ? 'Bỏ ghim' : '📌 Ghim';
+          pinBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            await patchTabOnServer({ id: tab.id, pinned: !tab.pinned });
+          });
+
+          const archBtn = document.createElement('button');
+          archBtn.type = 'button';
+          archBtn.className = 'btn-xs';
+          archBtn.textContent = tab.archived ? '↩️ Bỏ lưu trữ' : '📥 Lưu trữ';
+          archBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            archiveOrRestoreTab(tab.id, !tab.archived);
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn-xs danger';
+          delBtn.textContent = '🗑️ Xóa vĩnh viễn';
+          delBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (!window.confirm(`Xóa vĩnh viễn Tab "${tab.title}" và toàn bộ lịch sử tin nhắn của Tab này?`)) {
+              return;
+            }
+            await deleteTabOnServer(tab.id);
+          });
+
+          actions.appendChild(openBtn);
+          actions.appendChild(renameBtn);
+          actions.appendChild(pinBtn);
+          actions.appendChild(archBtn);
+          actions.appendChild(delBtn);
+
+          card.appendChild(top);
+          card.appendChild(meta);
+          card.appendChild(actions);
+          card.addEventListener('click', () => {
+            setTabsDrawerOpen(false);
+            switchTab(tab.id);
+          });
+
+          els.tabsArchiveList.appendChild(card);
+        });
+      }
+
+      async function patchTabOnServer(payload) {
+        try {
+          const res = await fetch('/api/tabs', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            applyServerTabsIndex(data);
+            syncHeaderSummary();
+            return data;
+          }
+          showToast(data.error || 'Không thể cập nhật Tab');
+        } catch {
+          showToast('Lỗi kết nối khi cập nhật Tab');
+        }
+        return null;
+      }
+
+      async function promptRenameTab(tab) {
+        const nextName = window.prompt('Nhập tên mới cho Tab:', tab.title || '');
+        if (nextName === null) return;
+        const trimmed = nextName.trim();
+        if (!trimmed) return;
+        await patchTabOnServer({ id: tab.id, title: trimmed, manualRename: true });
+        showToast('Đã đổi tên Tab');
+      }
+
+      async function archiveOrRestoreTab(tabId, archiveFlag) {
+        const wasActive = tabId === state.activeTabId;
+        const data = await patchTabOnServer({
+          id: tabId,
+          archived: Boolean(archiveFlag),
+          activate: !archiveFlag,
+        });
+        if (!data) return;
+
+        if (archiveFlag && wasActive && data.activeTabId && data.activeTabId !== tabId) {
+          await switchTab(data.activeTabId);
+          showToast('Đã cất Tab vào kho lưu trữ 📚');
+        } else if (!archiveFlag) {
+          await switchTab(tabId);
+          showToast('Đã khôi phục Tab');
+        }
+      }
+
+      async function deleteTabOnServer(tabId) {
+        // Nếu Tab này đang có runner phía client, ngắt theo dõi riêng Tab này (không đụng Tab khác)
+        const localRunner = state.tabRunners.get(tabId);
+        if (localRunner) {
+          localRunner.abortLocalOnly();
+          state.tabRunners.delete(tabId);
+        }
+        state.messagesByTab.delete(tabId);
+
+        try {
+          const res = await fetch(`/api/tabs?id=${encodeURIComponent(tabId)}`, { method: 'DELETE' });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.error || 'Không thể xóa Tab');
+            return;
+          }
+          applyServerTabsIndex(data);
+          if (data.activeDetail && data.activeDetail.tab) {
+            const nextId = data.activeDetail.tab.id;
+            state.messagesByTab.set(nextId, Array.isArray(data.activeDetail.messages) ? data.activeDetail.messages : []);
+            await switchTab(nextId, true);
+          } else if (data.activeTabId) {
+            await switchTab(data.activeTabId);
+          }
+          showToast('Đã xóa vĩnh viễn Tab');
+        } catch {
+          showToast('Lỗi kết nối khi xóa Tab');
+        }
+      }
+
+      async function createNewTab() {
+        try {
+          const res = await fetch('/api/tabs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              cwd: state.cwd,
+              model: state.model,
+              mode: state.mode,
+              effort: state.effort,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.error || 'Không thể tạo Tab mới');
+            return;
+          }
+          applyServerTabsIndex(data);
+          state.messagesByTab.set(data.tab.id, []);
+          await switchTab(data.tab.id, true);
+          els.promptInput.focus();
+          showToast('Đã mở Tab mới (0 / ' + formatCompactTokens(getModelContextLimit(data.tab.model)) + ')');
+        } catch {
+          showToast('Lỗi kết nối khi tạo Tab mới');
+        }
+      }
+
+      /**
+       * Chuyển Tab cô lập tuyệt đối:
+       * - Ngắt gắn kết DOM của Tab cũ (nếu Tab cũ đang stream, nó tiếp tục gom dữ liệu vào bộ nhớ riêng mà không ghi đè DOM Tab mới!)
+       * - Nạp tin nhắn lazy-load của Tab mới và nhảy số Token tức thì.
+       */
+      async function switchTab(tabId, skipNetworkIfCached = false) {
+        if (!tabId) return;
+
+        // Tháo DOM binding của mọi runner đang chạy để không vẽ nhầm sang Tab mới
+        for (const runner of state.tabRunners.values()) {
+          runner.detachDom();
+        }
+
+        state.activeTabId = tabId;
+        try {
+          localStorage.setItem(STORAGE_KEYS.activeTabId, tabId);
+        } catch {
+          // ignore
+        }
+
+        els.tokenPopover.classList.remove('open');
+        renderTabBar();
+        syncHeaderSummary();
+
+        let messages = state.messagesByTab.get(tabId);
+        let serverActiveTurn = null;
+
+        if (!skipNetworkIfCached || !messages) {
+          try {
+            const res = await fetch(`/api/tabs?id=${encodeURIComponent(tabId)}&activate=1`, { cache: 'no-store' });
+            if (res.ok) {
+              const data = await res.json();
+              applyServerTabsIndex(data);
+              messages = Array.isArray(data.messages) ? data.messages : [];
+              state.messagesByTab.set(tabId, messages);
+              serverActiveTurn = data.activeTurn || null;
+            }
+          } catch {
+            messages = messages || [];
+          }
+        }
+
+        // Nếu trong lúc await người dùng đã bấm sang Tab khác thì dừng vẽ
+        if (state.activeTabId !== tabId) return;
+
+        renderMessagesForActiveTab(messages || []);
+        syncHeaderSummary();
+
+        // Nếu Tab này đang chạy ngầm (đã có runner local hoặc vừa phát hiện từ server), gắn lại thẻ live stream
+        const existingRunner = state.tabRunners.get(tabId);
+        if (existingRunner) {
+          existingRunner.attachDomToActiveViewport();
+          syncComposerActionState();
+          scrollToBottom(true);
+        } else if (serverActiveTurn && !serverActiveTurn.completed) {
+          executeTurnStreamForTab({
+            tabId,
+            isNewPrompt: false,
+            promptText: serverActiveTurn.prompt,
+            resumeTurnMeta: serverActiveTurn,
+          });
+        }
+      }
+
+      function renderMessagesForActiveTab(messages) {
+        els.messagesList.innerHTML = '';
+        if (!messages || messages.length === 0) {
+          els.emptyState.style.display = 'flex';
+          return;
+        }
+        els.emptyState.style.display = 'none';
+        for (const rec of messages) {
+          if (rec.role === 'user') {
+            appendUserMessageDom(rec.text, rec.attachments || []);
+          } else {
+            createAssistantMessageDom(rec);
+          }
+        }
+        scrollToBottom(true);
+      }
+
+      async function resetCurrentTabSession() {
+        const tabId = state.activeTabId;
+        if (!tabId) return;
+
+        const runner = state.tabRunners.get(tabId);
+        if (runner) {
+          runner.markUserStopped();
+        }
+
+        try {
+          const res = await fetch('/api/reset', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tabId }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            state.tabRunners.delete(tabId);
+            state.runningTabIds.delete(tabId);
+            state.messagesByTab.set(tabId, []);
+            applyServerTabsIndex(data);
+            renderMessagesForActiveTab([]);
+            syncHeaderSummary();
+            showToast('Đã xóa lịch sử & tạo phiên mới cho Tab này');
+            return;
+          }
+        } catch {
+          // ignore
+        }
+        showToast('Không thể làm mới phiên lúc này');
+      }
+
+      // ===== NẠP MODELS, CUSTOM MODELS & SUBAGENTS =====
       function renderModelOptions(modelsArray) {
         const list = Array.isArray(modelsArray) && modelsArray.length > 0
           ? modelsArray
           : DEFAULT_MODELS;
+        state.modelsList = list;
 
         els.modelSelect.innerHTML = '';
+        els.saModelSelect.innerHTML = '';
+
+        const saAutoOpt = document.createElement('option');
+        saAutoOpt.value = 'Auto';
+        saAutoOpt.textContent = 'Auto (Theo Tab hiện tại / Mặc định)';
+        els.saModelSelect.appendChild(saAutoOpt);
+
         let foundSaved = false;
         for (const item of list) {
           if (!item || typeof item.id !== 'string') continue;
           const opt = document.createElement('option');
           opt.value = item.id;
-          opt.textContent = item.id === 'Auto' ? item.label : `${item.label} (${item.id})`;
+          const customTag = item.custom ? ' ★' : '';
+          opt.textContent = item.id === 'Auto' ? item.label : `${item.label} (${item.id})${customTag}`;
           if (item.id === state.model) foundSaved = true;
           els.modelSelect.appendChild(opt);
+
+          if (item.id !== 'Auto') {
+            const saOpt = document.createElement('option');
+            saOpt.value = item.id;
+            saOpt.textContent = `${item.label} (${item.id})${customTag}`;
+            els.saModelSelect.appendChild(saOpt);
+          }
         }
 
         if (!foundSaved && state.model) {
@@ -2007,6 +2923,7 @@
         }
 
         els.modelSelect.value = state.model;
+        updateTokenDisplay();
       }
 
       function restoreCachedModelsSync() {
@@ -2026,9 +2943,7 @@
       }
 
       async function loadModels(forceRefresh = false) {
-        if (forceRefresh) {
-          els.refreshModelsBtn.disabled = true;
-        }
+        if (forceRefresh) els.refreshModelsBtn.disabled = true;
         els.refreshIcon.classList.add('spinning');
         try {
           const url = forceRefresh ? '/api/models?refresh=1' : '/api/models';
@@ -2037,14 +2952,16 @@
           const list = Array.isArray(data.models) && data.models.length > 0
             ? data.models
             : DEFAULT_MODELS;
-
+          if (Array.isArray(data.customModels)) {
+            state.customModels = data.customModels;
+            renderCustomModelsList();
+          }
           renderModelOptions(list);
           try {
             localStorage.setItem(STORAGE_KEYS.modelsList, JSON.stringify(list));
           } catch {
             // ignore
           }
-
           if (forceRefresh) {
             showToast(res.ok ? 'Đã làm mới danh sách model' : (data.error || 'Lỗi tải model'));
           }
@@ -2056,10 +2973,246 @@
         }
       }
 
-      // ===== Quick Prompts =====
+      async function loadSubagentsFromServer() {
+        try {
+          const res = await fetch('/api/subagents');
+          if (!res.ok) return;
+          const data = await res.json();
+          if (Array.isArray(data.subagents)) {
+            state.subagents = data.subagents;
+          }
+          if (Array.isArray(data.customModels)) {
+            state.customModels = data.customModels;
+          }
+          renderSubagentsList();
+          renderCustomModelsList();
+          renderQuickPrompts();
+        } catch {
+          // ignore
+        }
+      }
+
+      function renderCustomModelsList() {
+        els.customModelsList.innerHTML = '';
+        if (!state.customModels.length) {
+          const empty = document.createElement('div');
+          empty.style.cssText = 'font-size:12.5px;color:#8f9bb3;text-align:center;padding:10px 6px;';
+          empty.textContent = 'Chưa có model tự thêm nào.';
+          els.customModelsList.appendChild(empty);
+          return;
+        }
+
+        state.customModels.forEach((cm) => {
+          const row = document.createElement('div');
+          row.className = 'skin-item' + (state.model === cm.id ? ' active' : '');
+
+          const info = document.createElement('div');
+          info.className = 'skin-info';
+
+          const nameEl = document.createElement('div');
+          nameEl.className = 'skin-name';
+          nameEl.textContent = `${cm.label} (${cm.id})`;
+
+          const metaEl = document.createElement('div');
+          metaEl.className = 'skin-meta';
+          const ctxLim = cm.maxContextTokens || cm.effectiveMaxContextTokens || getModelContextLimit(cm.id);
+          metaEl.textContent = `Trần Context: ${Number(ctxLim).toLocaleString('en-US')} tokens`;
+
+          info.appendChild(nameEl);
+          info.appendChild(metaEl);
+
+          const actions = document.createElement('div');
+          actions.className = 'skin-actions';
+
+          const useBtn = document.createElement('button');
+          useBtn.type = 'button';
+          useBtn.className = 'btn-xs primary';
+          useBtn.textContent = 'Chọn';
+          useBtn.addEventListener('click', () => {
+            state.model = cm.id;
+            localStorage.setItem(STORAGE_KEYS.model, state.model);
+            syncHeaderSummary();
+            scheduleSaveActiveTabConfig();
+            renderCustomModelsList();
+            showToast(`Đã chọn model: ${cm.id}`);
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn-xs danger';
+          delBtn.textContent = '✕';
+          delBtn.title = 'Xóa model tự thêm này';
+          delBtn.addEventListener('click', async () => {
+            try {
+              const res = await fetch(`/api/models/custom?id=${encodeURIComponent(cm.id)}`, { method: 'DELETE' });
+              const data = await res.json();
+              if (res.ok) {
+                state.customModels = data.customModels || [];
+                if (state.model === cm.id) {
+                  state.model = 'Auto';
+                  localStorage.setItem(STORAGE_KEYS.model, 'Auto');
+                }
+                renderModelOptions(data.models || DEFAULT_MODELS);
+                renderCustomModelsList();
+                syncHeaderSummary();
+                scheduleSaveActiveTabConfig();
+                showToast('Đã xóa model tùy chỉnh');
+              }
+            } catch {
+              showToast('Lỗi khi xóa model tùy chỉnh');
+            }
+          });
+
+          actions.appendChild(useBtn);
+          actions.appendChild(delBtn);
+          row.appendChild(info);
+          row.appendChild(actions);
+          els.customModelsList.appendChild(row);
+        });
+      }
+
+      function renderSubagentsList() {
+        els.subagentsList.innerHTML = '';
+        if (!state.subagents.length) {
+          const empty = document.createElement('div');
+          empty.style.cssText = 'font-size:12.5px;color:#8f9bb3;text-align:center;padding:10px 6px;';
+          empty.textContent = 'Chưa có Subagent nào. Hãy tạo mới bên dưới hoặc bấm Khôi phục mẫu.';
+          els.subagentsList.appendChild(empty);
+          return;
+        }
+
+        state.subagents.forEach((sa) => {
+          const row = document.createElement('div');
+          row.className = 'skin-item';
+
+          const info = document.createElement('div');
+          info.className = 'skin-info';
+
+          const nameRow = document.createElement('div');
+          nameRow.className = 'skin-name-row';
+
+          const badge = document.createElement('span');
+          badge.className = 'skin-badge html';
+          badge.textContent = '@' + sa.handle;
+
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'skin-name';
+          nameSpan.textContent = sa.name;
+
+          nameRow.appendChild(badge);
+          nameRow.appendChild(nameSpan);
+
+          const meta = document.createElement('div');
+          meta.className = 'skin-meta';
+          meta.textContent = `model: ${sa.model} · ${sa.mode} · effort: ${sa.effort}${sa.includeTabContext ? ' · kèm ngữ cảnh Tab' : ''}`;
+
+          info.appendChild(nameRow);
+          info.appendChild(meta);
+
+          const actions = document.createElement('div');
+          actions.className = 'skin-actions';
+
+          const invokeBtn = document.createElement('button');
+          invokeBtn.type = 'button';
+          invokeBtn.className = 'btn-xs primary';
+          invokeBtn.textContent = 'Gọi';
+          invokeBtn.addEventListener('click', () => {
+            setSubagentModalOpen(false);
+            insertSubagentPrefix(sa.handle);
+          });
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'btn-xs';
+          editBtn.textContent = '✏️';
+          editBtn.title = 'Sửa Subagent này';
+          editBtn.addEventListener('click', () => {
+            els.saEditIdInput.value = sa.id;
+            els.saHandleInput.value = '@' + sa.handle;
+            els.saNameInput.value = sa.name;
+            if (!els.saModelSelect.querySelector(`option[value="${sa.model.replace(/"/g, '')}"]`)) {
+              const extra = document.createElement('option');
+              extra.value = sa.model;
+              extra.textContent = sa.model;
+              els.saModelSelect.appendChild(extra);
+            }
+            els.saModelSelect.value = sa.model || 'Auto';
+            els.saModeSelect.value = sa.mode || 'auto';
+            els.saEffortSelect.value = sa.effort || 'Default';
+            els.saIncludeContextToggle.checked = sa.includeTabContext !== false;
+            els.saSystemPromptInput.value = sa.systemPrompt || '';
+            els.saHandleInput.focus();
+            showToast(`Đang chỉnh sửa @${sa.handle}`);
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn-xs danger';
+          delBtn.textContent = '✕';
+          delBtn.title = 'Xóa Subagent';
+          delBtn.addEventListener('click', async () => {
+            if (!window.confirm(`Xóa Subagent @${sa.handle}?`)) return;
+            try {
+              const res = await fetch(`/api/subagents?id=${encodeURIComponent(sa.id)}`, { method: 'DELETE' });
+              const data = await res.json();
+              if (res.ok) {
+                state.subagents = data.subagents || [];
+                if (els.saEditIdInput.value === sa.id) clearSubagentForm();
+                renderSubagentsList();
+                renderQuickPrompts();
+                showToast(`Đã xóa @${sa.handle}`);
+              }
+            } catch {
+              showToast('Lỗi khi xóa Subagent');
+            }
+          });
+
+          actions.appendChild(invokeBtn);
+          actions.appendChild(editBtn);
+          actions.appendChild(delBtn);
+          row.appendChild(info);
+          row.appendChild(actions);
+          els.subagentsList.appendChild(row);
+        });
+      }
+
+      function clearSubagentForm() {
+        els.saEditIdInput.value = '';
+        els.saHandleInput.value = '';
+        els.saNameInput.value = '';
+        els.saModelSelect.value = 'Auto';
+        els.saModeSelect.value = 'auto';
+        els.saEffortSelect.value = 'high';
+        els.saIncludeContextToggle.checked = true;
+        els.saSystemPromptInput.value = '';
+      }
+
+      function insertSubagentPrefix(handle) {
+        const cur = els.promptInput.value;
+        const stripped = cur.replace(/^\s*@[a-zA-Z0-9_-]{1,32}\s*/, '');
+        els.promptInput.value = `@${handle} ${stripped}`;
+        autoResizeTextarea();
+        updateTokenDisplay();
+        syncComposerActionState();
+        hideSlashMenu();
+        els.promptInput.focus();
+      }
+
+      // ===== QUICK PROMPTS + SUBAGENT CHIPS =====
       function renderQuickPrompts() {
         els.quickBar.innerHTML = '';
         els.quickBar.classList.toggle('editing', state.editingQuickPrompts);
+
+        // Hàng đầu tiên: các nút gọi nhanh @subagent
+        state.subagents.forEach((sa) => {
+          const saBtn = document.createElement('button');
+          saBtn.type = 'button';
+          saBtn.className = 'subagent-quick-pill';
+          saBtn.textContent = `🤖 @${sa.handle}`;
+          saBtn.title = `${sa.name} (${sa.model})`;
+          saBtn.addEventListener('click', () => insertSubagentPrefix(sa.handle));
+          els.quickBar.appendChild(saBtn);
+        });
 
         state.quickPrompts.forEach((promptText, idx) => {
           const wrap = document.createElement('div');
@@ -2075,10 +3228,9 @@
               ? cur + ' ' + promptText
               : cur + promptText;
             autoResizeTextarea();
+            updateTokenDisplay();
+            syncComposerActionState();
             els.promptInput.focus();
-            if (!state.isStreaming) {
-              els.sendOrStopBtn.disabled = !els.promptInput.value.trim();
-            }
           });
 
           const delBtn = document.createElement('button');
@@ -2125,7 +3277,222 @@
         }
       }
 
-      // ===== Quản lý cuộn & tự giãn ô nhập =====
+      // ===== UPLOAD FILE ĐÍNH KÈM (📎 STREAMING 50MB/FILE) =====
+      function renderPendingAttachments() {
+        els.pendingAttachmentsBar.innerHTML = '';
+        els.pendingAttachmentsBar.classList.toggle('visible', state.pendingAttachments.length > 0);
+
+        state.pendingAttachments.forEach((att) => {
+          const chip = document.createElement('div');
+          chip.className = 'attachment-chip' + (att.uploading ? ' uploading' : '');
+
+          if (att.isImage && att.previewUrl) {
+            const img = document.createElement('img');
+            img.className = 'attachment-thumb';
+            img.src = att.previewUrl;
+            img.alt = att.name;
+            chip.appendChild(img);
+          } else {
+            const icon = document.createElement('span');
+            icon.textContent = att.uploading ? '⏳' : '📎';
+            chip.appendChild(icon);
+          }
+
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'attachment-name';
+          nameSpan.textContent = att.name;
+          nameSpan.title = `${att.name} (${formatBytes(att.size)})`;
+          chip.appendChild(nameSpan);
+
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'attachment-remove-btn';
+          removeBtn.textContent = '✕';
+          removeBtn.title = 'Gỡ tệp đính kèm này';
+          removeBtn.addEventListener('click', async () => {
+            if (att.abortCtrl) {
+              att.abortCtrl.abort();
+            }
+            state.pendingAttachments = state.pendingAttachments.filter((x) => x.tempId !== att.tempId);
+            renderPendingAttachments();
+            syncComposerActionState();
+            if (att.id) {
+              await fetch(`/api/attachments?id=${encodeURIComponent(att.id)}`, { method: 'DELETE' }).catch(() => {});
+              refreshAttachmentsStats();
+            }
+          });
+
+          chip.appendChild(removeBtn);
+          els.pendingAttachmentsBar.appendChild(chip);
+        });
+      }
+
+      async function uploadFilesToServer(fileList) {
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+
+        for (const file of files) {
+          if (file.size > MAX_CLIENT_ATTACHMENT_BYTES) {
+            showToast(`File "${file.name}" vượt quá giới hạn 50MB!`);
+            continue;
+          }
+          if (file.size === 0) {
+            showToast(`File "${file.name}" bị trống (0 byte).`);
+            continue;
+          }
+
+          const tempId = 'tmp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+          const abortCtrl = new AbortController();
+          const entry = {
+            tempId,
+            uploading: true,
+            abortCtrl,
+            id: '',
+            name: file.name || 'attachment.bin',
+            size: file.size,
+            mime: file.type || 'application/octet-stream',
+            isImage: /^image\/(png|jpeg|jpg|webp|gif|avif)$/i.test(file.type || ''),
+            previewUrl: '',
+          };
+
+          state.pendingAttachments.push(entry);
+          renderPendingAttachments();
+          syncComposerActionState();
+
+          try {
+            const headers = {
+              'Content-Type': file.type || 'application/octet-stream',
+              'X-Filename': encodeURIComponent(file.name || 'attachment.bin'),
+            };
+            if (state.copyAttachToCwd && state.cwd) {
+              headers['X-Copy-To-Cwd'] = '1';
+              headers['X-Cwd'] = encodeURIComponent(state.cwd);
+            }
+
+            const res = await fetch('/api/attachments', {
+              method: 'POST',
+              headers,
+              body: file,
+              signal: abortCtrl.signal,
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.attachment) {
+              state.pendingAttachments = state.pendingAttachments.filter((x) => x.tempId !== tempId);
+              showToast(data.error || `Lỗi tải file ${file.name}`);
+            } else {
+              entry.uploading = false;
+              entry.abortCtrl = null;
+              entry.id = data.attachment.id;
+              entry.name = data.attachment.name;
+              entry.size = data.attachment.size;
+              entry.mime = data.attachment.mime;
+              entry.isImage = Boolean(data.attachment.isImage);
+              entry.previewUrl = data.attachment.previewUrl || '';
+              entry.cwdCopied = Boolean(data.attachment.cwdCopied);
+            }
+          } catch (err) {
+            state.pendingAttachments = state.pendingAttachments.filter((x) => x.tempId !== tempId);
+            if (!abortCtrl.signal.aborted) {
+              showToast(`Mất kết nối khi tải file ${file.name}`);
+            }
+          }
+
+          renderPendingAttachments();
+          syncComposerActionState();
+        }
+        refreshAttachmentsStats();
+      }
+
+      async function refreshAttachmentsStats() {
+        try {
+          const res = await fetch('/api/attachments/stats', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          els.attachmentsStatsText.textContent = `📎 Kho đính kèm: ${data.count || 0} file · ${data.formattedSize || formatBytes(data.totalBytes || 0)}`;
+        } catch {
+          // ignore
+        }
+      }
+
+      // ===== MENU NỔI GỢI Ý LỆNH `/` & `@SUBAGENT` =====
+      function hideSlashMenu() {
+        state.slashMenuItems = [];
+        els.slashMenuPopup.classList.remove('open');
+        els.slashMenuPopup.innerHTML = '';
+      }
+
+      function updateSlashMenuFromInput() {
+        const val = els.promptInput.value;
+        // Chỉ gợi ý khi đang gõ từ đầu tiên bắt đầu bằng `/` hoặc `@` (chưa có khoảng trắng)
+        const slashMatch = val.match(/^\/([a-zA-Z0-9_-]*)$/);
+        const mentionMatch = val.match(/^@([a-zA-Z0-9_-]*)$/);
+
+        let items = [];
+        if (slashMatch) {
+          const q = slashMatch[1].toLowerCase();
+          items = SLASH_COMMANDS.filter((c) => c.cmd.slice(1).toLowerCase().startsWith(q)).map((c) => ({
+            token: c.cmd,
+            desc: c.desc,
+            isSubagent: false,
+          }));
+        } else if (mentionMatch) {
+          const q = mentionMatch[1].toLowerCase();
+          items = state.subagents
+            .filter((s) => s.handle.toLowerCase().startsWith(q))
+            .map((s) => ({
+              token: '@' + s.handle,
+              desc: `${s.name} · ${s.model}`,
+              isSubagent: true,
+            }));
+        }
+
+        if (!items.length) {
+          hideSlashMenu();
+          return;
+        }
+
+        state.slashMenuItems = items;
+        state.slashActiveIndex = 0;
+        els.slashMenuPopup.innerHTML = '';
+
+        items.forEach((item, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'slash-menu-item' + (idx === 0 ? ' active' : '');
+
+          const keySpan = document.createElement('span');
+          keySpan.className = 'slash-cmd-key' + (item.isSubagent ? ' subagent' : '');
+          keySpan.textContent = item.token;
+
+          const descSpan = document.createElement('span');
+          descSpan.className = 'slash-cmd-desc';
+          descSpan.textContent = item.desc;
+
+          btn.appendChild(keySpan);
+          btn.appendChild(descSpan);
+
+          btn.addEventListener('click', () => {
+            applySlashMenuSelection(idx);
+          });
+
+          els.slashMenuPopup.appendChild(btn);
+        });
+
+        els.slashMenuPopup.classList.add('open');
+      }
+
+      function applySlashMenuSelection(idx) {
+        const chosen = state.slashMenuItems[idx];
+        if (!chosen) return;
+        els.promptInput.value = chosen.token + ' ';
+        hideSlashMenu();
+        autoResizeTextarea();
+        updateTokenDisplay();
+        syncComposerActionState();
+        els.promptInput.focus();
+      }
+
+      // ===== CUỘN & DỰNG TIN NHẮN =====
       function isNearBottom() {
         const el = els.chatViewport;
         return el.scrollHeight - el.scrollTop - el.clientHeight < 75;
@@ -2147,23 +3514,56 @@
 
       function formatElapsedSeconds(ms) {
         const sec = Math.max(0, ms) / 1000;
-        if (sec < 60) {
-          return sec.toFixed(1) + 's';
-        }
+        if (sec < 60) return sec.toFixed(1) + 's';
         const mins = Math.floor(sec / 60);
         const rem = (sec - mins * 60).toFixed(0).padStart(2, '0');
         return `${mins}m${rem}s`;
       }
 
-      // ===== Dựng tin nhắn trên giao diện =====
-      function appendUserMessageDom(text) {
+      function appendUserMessageDom(text, attachments = []) {
         els.emptyState.style.display = 'none';
         const item = document.createElement('div');
         item.className = 'msg-item user';
 
         const bubble = document.createElement('div');
         bubble.className = 'user-bubble';
-        bubble.textContent = text;
+
+        if (Array.isArray(attachments) && attachments.length > 0) {
+          const attWrap = document.createElement('div');
+          attWrap.className = 'user-attachments-list';
+          attachments.forEach((att) => {
+            const link = document.createElement('a');
+            link.className = 'user-attachment-item';
+            const href = typeof att.previewUrl === 'string' && att.previewUrl.startsWith('/api/attachments/file')
+              ? att.previewUrl
+              : '#';
+            link.href = href;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+
+            if (att.isImage && href !== '#') {
+              const img = document.createElement('img');
+              img.className = 'user-attachment-thumb';
+              img.src = href;
+              img.alt = att.name || 'image';
+              link.appendChild(img);
+            } else {
+              const ic = document.createElement('span');
+              ic.textContent = '📎';
+              link.appendChild(ic);
+            }
+
+            const label = document.createElement('span');
+            label.textContent = `${att.name || 'file'} (${formatBytes(att.size || 0)})`;
+            link.appendChild(label);
+            attWrap.appendChild(link);
+          });
+          bubble.appendChild(attWrap);
+        }
+
+        const textNode = document.createElement('div');
+        textNode.textContent = text || '';
+        bubble.appendChild(textNode);
 
         item.appendChild(bubble);
         els.messagesList.appendChild(item);
@@ -2178,7 +3578,10 @@
         const card = document.createElement('div');
         card.className = 'assistant-card';
 
-        // Thẻ <details> đóng mặc định chứa log suy luận & công cụ
+        const subagentBadge = document.createElement('div');
+        subagentBadge.className = 'subagent-card-badge';
+        subagentBadge.style.display = 'none';
+
         const details = document.createElement('details');
         details.className = 'agent-logs';
         details.style.display = 'none';
@@ -2205,7 +3608,6 @@
         metaBar.className = 'msg-meta';
         metaBar.style.display = 'none';
 
-        // Thanh trạng thái trực tiếp ngay dưới khung chat đang trả lời kèm đồng hồ đếm giây
         const liveStatusBar = document.createElement('div');
         liveStatusBar.className = 'live-status-bar';
         liveStatusBar.dataset.phase = 'init';
@@ -2236,6 +3638,7 @@
         liveStatusBar.appendChild(liveLeft);
         liveStatusBar.appendChild(liveTimer);
 
+        card.appendChild(subagentBadge);
         card.appendChild(details);
         card.appendChild(mdBody);
         card.appendChild(noticeBox);
@@ -2245,27 +3648,38 @@
         els.messagesList.appendChild(item);
 
         const stepRows = new Map();
-        const logsSnapshot = [];
         let timerInterval = null;
-        let startedAtMs = 0;
+        let startedAtEpochMs = 0;
 
         const uiHandle = {
-          startLiveStatus(initialLabel = 'Đang khởi tạo...') {
-            startedAtMs = performance.now();
+          setSubagentBadge(saMeta) {
+            if (!saMeta || !saMeta.handle) {
+              subagentBadge.style.display = 'none';
+              return;
+            }
+            subagentBadge.textContent = `🤖 @${saMeta.handle} · ${saMeta.model || 'Auto'}`;
+            subagentBadge.style.display = 'inline-flex';
+          },
+          startLiveStatus(initialLabel = 'Đang khởi tạo...', customStartEpochMs = 0) {
+            startedAtEpochMs = customStartEpochMs > 0 ? customStartEpochMs : Date.now();
             liveStatusBar.dataset.phase = 'init';
             liveLabel.textContent = initialLabel;
-            liveTimer.textContent = '0.0s';
+            liveTimer.textContent = formatElapsedSeconds(Date.now() - startedAtEpochMs);
             liveStatusBar.style.display = 'flex';
             clearInterval(timerInterval);
             timerInterval = setInterval(() => {
-              liveTimer.textContent = formatElapsedSeconds(performance.now() - startedAtMs);
+              liveTimer.textContent = formatElapsedSeconds(Date.now() - startedAtEpochMs);
             }, 100);
+          },
+          setStartedAtEpoch(epochMs) {
+            if (typeof epochMs === 'number' && epochMs > 0) {
+              startedAtEpochMs = epochMs;
+              liveTimer.textContent = formatElapsedSeconds(Date.now() - startedAtEpochMs);
+            }
           },
           setLivePhase(phase, labelText) {
             liveStatusBar.dataset.phase = phase;
-            if (labelText) {
-              liveLabel.textContent = labelText;
-            }
+            if (labelText) liveLabel.textContent = labelText;
           },
           setWarmWorker(isWarm) {
             warmBadge.classList.toggle('visible', Boolean(isWarm));
@@ -2274,10 +3688,6 @@
             clearInterval(timerInterval);
             timerInterval = null;
             liveStatusBar.style.display = 'none';
-          },
-          getElapsedSeconds() {
-            if (!startedAtMs) return 0;
-            return (performance.now() - startedAtMs) / 1000;
           },
           setSummary(text) {
             details.style.display = 'block';
@@ -2290,13 +3700,6 @@
               row = document.createElement('div');
               logEntries.appendChild(row);
               if (key != null) stepRows.set(key, row);
-              logsSnapshot.push({ key, text, statusClass });
-            } else {
-              const found = logsSnapshot.find((l) => l.key === key);
-              if (found) {
-                found.text = text;
-                found.statusClass = statusClass;
-              }
             }
             row.className = 'log-row ' + statusClass;
             row.textContent = text;
@@ -2324,15 +3727,15 @@
             metaBar.textContent = text;
             metaBar.style.display = 'flex';
           },
-          getLogsSnapshot() {
-            return logsSnapshot.map((x) => ({ text: x.text, statusClass: x.statusClass }));
-          },
         };
 
         if (initialRecord) {
+          if (initialRecord.subagent) {
+            uiHandle.setSubagentBadge(initialRecord.subagent);
+          }
           if (Array.isArray(initialRecord.logs) && initialRecord.logs.length > 0) {
             initialRecord.logs.forEach((lg, idx) => {
-              uiHandle.upsertLog('saved_' + idx, lg.text, lg.statusClass || 'done');
+              uiHandle.upsertLog(lg.key || ('saved_' + idx), lg.text, lg.statusClass || 'done');
             });
             uiHandle.setSummary(`Nhật ký suy luận & công cụ (${initialRecord.logs.length} mục)`);
           }
@@ -2350,19 +3753,6 @@
         return uiHandle;
       }
 
-      function restoreSavedHistory() {
-        if (!state.historyRecords.length) return;
-        for (const rec of state.historyRecords) {
-          if (rec.role === 'user') {
-            appendUserMessageDom(rec.text);
-          } else {
-            createAssistantMessageDom(rec);
-          }
-        }
-        scrollToBottom(true);
-      }
-
-      // ===== Định dạng tham số tool ngắn gọn dễ đọc trên màn hình dọc =====
       function summarizeToolParams(params) {
         if (!params || typeof params !== 'object') return '';
         const priorityKeys = ['CommandLine', 'Path', 'DirectoryPath', 'TargetFile', 'Pattern', 'Query', 'query', 'Url'];
@@ -2381,122 +3771,221 @@
         }
       }
 
-      // ===== Gửi lệnh và đọc luồng POST SSE qua fetch() + ReadableStream =====
-      async function sendPrompt() {
-        if (state.isStreaming) return;
-        const prompt = els.promptInput.value;
-        if (!prompt.trim()) return;
+      // ===== BỘ CHẠY STREAM CÔ LẬP THEO TỪNG TAB (KHÔNG GHI ĐÈ CHÉO TAB) =====
+      async function executeTurnStreamForTab({ tabId, isNewPrompt, promptText, requestBody, resumeTurnMeta }) {
+        if (state.tabRunners.has(tabId)) return;
 
-        toggleSettings(false);
+        const initialStartedAt =
+          resumeTurnMeta && Number(resumeTurnMeta.startedAt) > 0
+            ? Number(resumeTurnMeta.startedAt)
+            : Date.now();
 
-        state.cwd = els.cwdInput.value.trim() || '/root/pocket-agy';
-        state.model = els.modelSelect.value || 'Auto';
-        state.mode = els.modeSelect.value || 'plan';
-        state.effort = els.effortSelect.value || 'Default';
+        const runner = {
+          tabId,
+          turnId: resumeTurnMeta && resumeTurnMeta.turnId ? resumeTurnMeta.turnId : '',
+          prompt: promptText || (resumeTurnMeta && resumeTurnMeta.prompt) || '',
+          startedAt: initialStartedAt,
+          isSubagent: Boolean(resumeTurnMeta && resumeTurnMeta.isSubagent),
+          subagentMeta: (resumeTurnMeta && resumeTurnMeta.subagent) || null,
+          lastSeq: 0,
+          receivedDone: false,
+          userStopped: false,
+          localOnlyAborted: false,
+          lastActivityAt: Date.now(),
+          streamAbort: null,
+          abortReason: '',
+          wakeWaitResolver: null,
+          statusProbeInFlight: false,
+          fullMarkdown: '',
+          lastResponseStepIndex: null,
+          currentPhase: 'init',
+          phaseLabel: isNewPrompt ? 'Đang khởi tạo...' : 'Đang đồng bộ phiên chạy ngầm...',
+          summaryText: isNewPrompt ? '⏳ Đang khởi tạo...' : '🔄 Đang đồng bộ phiên chạy ngầm...',
+          reusedWarmWorker: false,
+          toolCount: 0,
+          thinkingTokensTotal: 0,
+          latestTurnContextTokens: 0,
+          noticeMessage: '',
+          stoppedFlag: false,
+          thoughtByStep: new Map(),
+          logsOrder: [],
+          logsMap: new Map(),
+          domUi: null,
+          renderTimer: null,
+          lastRenderTs: 0,
 
-        localStorage.setItem(STORAGE_KEYS.cwd, state.cwd);
-        localStorage.setItem(STORAGE_KEYS.model, state.model);
-        localStorage.setItem(STORAGE_KEYS.mode, state.mode);
-        localStorage.setItem(STORAGE_KEYS.effort, state.effort);
-        syncHeaderSummary();
+          isViewingThisTab() {
+            return state.activeTabId === tabId && Boolean(runner.domUi);
+          },
+          upsertRunnerLog(key, text, statusClass = 'done') {
+            const k = String(key);
+            if (!runner.logsMap.has(k)) {
+              runner.logsOrder.push(k);
+            }
+            runner.logsMap.set(k, { key: k, text, statusClass });
+            if (runner.isViewingThisTab()) {
+              runner.domUi.upsertLog(k, text, statusClass);
+            }
+          },
+          getLogsArray() {
+            return runner.logsOrder.map((k) => runner.logsMap.get(k)).filter(Boolean);
+          },
+          attachDomToActiveViewport() {
+            if (state.activeTabId !== tabId) return;
+            if (runner.domUi) runner.domUi.stopLiveStatus();
+            const ui = createAssistantMessageDom({
+              subagent: runner.subagentMeta,
+              logs: runner.getLogsArray(),
+              text: '',
+              notice: runner.noticeMessage,
+            });
+            ui.renderText(runner.fullMarkdown, true);
+            ui.startLiveStatus(runner.phaseLabel, runner.startedAt);
+            ui.setLivePhase(runner.currentPhase, runner.phaseLabel);
+            ui.setWarmWorker(runner.reusedWarmWorker);
+            ui.setSummary(runner.summaryText);
+            runner.domUi = ui;
+          },
+          detachDom() {
+            if (runner.renderTimer !== null) {
+              clearTimeout(runner.renderTimer);
+              runner.renderTimer = null;
+            }
+            if (runner.domUi) {
+              runner.domUi.stopLiveStatus();
+              runner.domUi = null;
+            }
+          },
+          markUserStopped() {
+            runner.userStopped = true;
+            if (runner.streamAbort) {
+              try {
+                runner.streamAbort.abort();
+              } catch {
+                // ignore
+              }
+            }
+          },
+          abortLocalOnly() {
+            runner.localOnlyAborted = true;
+            runner.userStopped = true;
+            runner.detachDom();
+            if (runner.streamAbort) {
+              try {
+                runner.streamAbort.abort();
+              } catch {
+                // ignore
+              }
+            }
+          },
+        };
 
-        els.promptInput.value = '';
-        autoResizeTextarea();
-        state.stickToBottom = true;
+        state.tabRunners.set(tabId, runner);
+        state.runningTabIds.add(tabId);
+        renderTabBar();
 
-        appendUserMessageDom(prompt);
-        state.historyRecords.push({ role: 'user', text: prompt });
+        if (state.activeTabId === tabId) {
+          runner.attachDomToActiveViewport();
+          scrollToBottom(true);
+        }
+        syncComposerActionState();
 
-        const assistantUi = createAssistantMessageDom();
-        assistantUi.renderText('', true);
-        assistantUi.startLiveStatus('Đang khởi tạo...');
-        assistantUi.setSummary('⏳ Đang khởi tạo...');
-        scrollToBottom(true);
+        const updateTabMetaInMemory = (patch) => {
+          const t = state.tabs.find((x) => x.id === tabId);
+          if (!t) return;
+          Object.assign(t, patch);
+          if (state.activeTabId === tabId) {
+            syncHeaderSummary();
+          }
+          renderTabBar();
+        };
 
-        const controller = new AbortController();
-        state.abortController = controller;
-        setStreamingUi(true);
-
-        let fullMarkdown = '';
-        let lastResponseStepIndex = null;
-        let currentPhase = 'init'; // 'init' -> 'thinking' -> 'writing'
-        let reusedWarmWorker = false;
-        let toolCount = 0;
-        let thinkingTokensTotal = 0;
-        let stepTokensTotal = 0;
-        let resultTotalTokens = 0;
-        let noticeMessage = '';
-        let stoppedFlag = false;
-        const thoughtByStep = new Map();
-
-        // Đẩy mảnh chữ đầu tiên ra DOM ở độ trễ 0ms, các mảnh dồn dập kế tiếp gom mượt theo nhịp ~28ms
-        let renderTimer = null;
-        let lastRenderTs = 0;
         const flushMarkdownNow = (showCursor = true) => {
-          renderTimer = null;
-          lastRenderTs = performance.now();
-          assistantUi.renderText(fullMarkdown, showCursor && state.isStreaming);
-          scrollToBottom(false);
+          runner.renderTimer = null;
+          runner.lastRenderTs = performance.now();
+          if (runner.isViewingThisTab()) {
+            runner.domUi.renderText(runner.fullMarkdown, showCursor);
+            scrollToBottom(false);
+          }
         };
 
         const scheduleMarkdownRender = (showCursor = true) => {
-          const elapsed = performance.now() - lastRenderTs;
+          if (!runner.isViewingThisTab()) return;
+          const elapsed = performance.now() - runner.lastRenderTs;
           if (elapsed >= 28) {
-            if (renderTimer !== null) {
-              clearTimeout(renderTimer);
-              renderTimer = null;
+            if (runner.renderTimer !== null) {
+              clearTimeout(runner.renderTimer);
+              runner.renderTimer = null;
             }
             flushMarkdownNow(showCursor);
             return;
           }
-          if (renderTimer === null) {
-            renderTimer = setTimeout(() => flushMarkdownNow(showCursor), 28 - elapsed);
+          if (runner.renderTimer === null) {
+            runner.renderTimer = setTimeout(() => flushMarkdownNow(showCursor), 28 - elapsed);
           }
         };
 
         const transitionLivePhase = (nextPhase, customLabel) => {
-          currentPhase = nextPhase;
+          runner.currentPhase = nextPhase;
           if (nextPhase === 'init') {
-            const lbl = customLabel || 'Đang khởi tạo...';
-            assistantUi.setLivePhase('init', lbl);
-            assistantUi.setSummary('⏳ ' + lbl);
+            runner.phaseLabel = customLabel || 'Đang khởi tạo...';
+            runner.summaryText = '⏳ ' + runner.phaseLabel;
           } else if (nextPhase === 'thinking') {
-            const lbl = customLabel || 'Đang suy nghĩ...';
-            assistantUi.setLivePhase('thinking', lbl);
-            assistantUi.setSummary('🧠 ' + lbl);
+            runner.phaseLabel = customLabel || 'Đang suy nghĩ...';
+            runner.summaryText = '🧠 ' + runner.phaseLabel;
           } else if (nextPhase === 'writing') {
-            const lbl = customLabel || 'Đang viết...';
-            assistantUi.setLivePhase('writing', lbl);
-            assistantUi.setSummary('✍️ ' + lbl);
+            runner.phaseLabel = customLabel || 'Đang viết...';
+            runner.summaryText = '✍️ ' + runner.phaseLabel;
+          }
+          if (runner.isViewingThisTab()) {
+            runner.domUi.setLivePhase(nextPhase, runner.phaseLabel);
+            runner.domUi.setSummary(runner.summaryText);
           }
         };
 
         const finalizeLogSummary = () => {
           const parts = [];
-          if (reusedWarmWorker) parts.push('warm worker');
-          if (toolCount > 0) parts.push(`${toolCount} công cụ`);
-          if (thinkingTokensTotal > 0) parts.push(`${thinkingTokensTotal} thinking tokens`);
+          if (runner.reusedWarmWorker) parts.push('warm worker');
+          if (runner.toolCount > 0) parts.push(`${runner.toolCount} công cụ`);
+          if (runner.thinkingTokensTotal > 0) parts.push(`${runner.thinkingTokensTotal} thinking tokens`);
           const suffix = parts.length ? ` (${parts.join(' · ')})` : '';
-          assistantUi.setSummary(`Nhật ký suy luận & công cụ${suffix}`);
+          runner.summaryText = `Nhật ký suy luận & công cụ${suffix}`;
+          if (runner.isViewingThisTab()) {
+            runner.domUi.setSummary(runner.summaryText);
+          }
+        };
+
+        const applyStepUsageSnapshot = (usageObj) => {
+          const snap = extractContextUsage(usageObj);
+          if (!snap) return;
+          // GHI ĐÈ tuyệt đối từ bước mới nhất có dữ liệu usage, KHÔNG cộng dồn!
+          runner.latestTurnContextTokens = snap.contextTokens;
+          if (!runner.isSubagent) {
+            updateTabMetaInMemory({
+              contextTokens: snap.contextTokens,
+              tokenBreakdown: snap,
+            });
+          }
         };
 
         const handleAgyEvent = (evt) => {
           if (!evt || typeof evt !== 'object') return;
 
-          if (evt.conversation_id) {
-            updateSessionId(evt.conversation_id);
+          if (!runner.isSubagent && evt.conversation_id) {
+            updateTabMetaInMemory({ sessionId: evt.conversation_id });
           }
 
           if (evt.event === 'init') {
             const initInfo = evt.init || {};
-            const usedModel = initInfo.model || state.model;
-            const permMode = initInfo.permission_mode || state.mode;
-            assistantUi.upsertLog(
+            const tabRef = state.tabs.find((x) => x.id === tabId);
+            const usedModel = initInfo.model || (runner.subagentMeta && runner.subagentMeta.model) || (tabRef && tabRef.model) || 'Auto';
+            const permMode = initInfo.permission_mode || (tabRef && tabRef.mode) || 'auto';
+            runner.upsertRunnerLog(
               'init',
-              `Khởi tạo phiên ${evt.conversation_id ? '#' + evt.conversation_id.slice(0, 8) : ''} · model: ${usedModel} · mode: ${permMode}`,
+              `Khởi tạo phiên ${!runner.isSubagent && evt.conversation_id ? '#' + evt.conversation_id.slice(0, 8) + ' ' : ''}· model: ${usedModel} · mode: ${permMode}`,
               'done'
             );
-            if (currentPhase !== 'writing') {
+            if (runner.currentPhase !== 'writing') {
               transitionLivePhase('thinking', 'Đang suy nghĩ...');
             }
             return;
@@ -2504,52 +3993,50 @@
 
           if (evt.event === 'step_update' && evt.step_update) {
             const su = evt.step_update;
-            if (su.conversation_id) updateSessionId(su.conversation_id);
+            if (!runner.isSubagent && su.conversation_id) {
+              updateTabMetaInMemory({ sessionId: su.conversation_id });
+            }
 
             const idx = su.step_index;
             const stepType = su.step_type || '';
             const stepState = su.state || '';
 
-            if (stepState === 'DONE' && su.usage && typeof su.usage.total_tokens === 'number') {
-              stepTokensTotal += su.usage.total_tokens;
+            if (su.usage) {
+              applyStepUsageSnapshot(su.usage);
             }
 
-            // Khi agy xác nhận đã nhận user_input -> tiến trình đã sẵn sàng và bước vào pha suy nghĩ
             if (stepType === 'user_input') {
-              if (currentPhase === 'init') {
+              if (runner.currentPhase === 'init') {
                 transitionLivePhase('thinking', 'Đang suy nghĩ...');
               }
               return;
             }
 
-            if (stepType === 'system_message') {
-              return;
-            }
+            if (stepType === 'system_message') return;
 
-            // Gom mượt nếu có sự kiện partial/delta của suy luận (thought_delta / thinking_delta)
             const thoughtDelta = su.thought_delta || su.thinking_delta || '';
             const fullThought = !thoughtDelta && typeof su.thought === 'string' ? su.thought : '';
             if (thoughtDelta || fullThought) {
               const stepKey = `thought_${idx ?? 0}`;
-              const prev = thoughtByStep.get(stepKey) || '';
+              const prev = runner.thoughtByStep.get(stepKey) || '';
               const merged = thoughtDelta ? prev + thoughtDelta : fullThought;
-              thoughtByStep.set(stepKey, merged);
-              assistantUi.upsertLog(stepKey, `🧠 ${merged}`, stepState === 'DONE' ? 'done' : 'active');
-              if (currentPhase !== 'writing') {
+              runner.thoughtByStep.set(stepKey, merged);
+              runner.upsertRunnerLog(stepKey, `🧠 ${merged}`, stepState === 'DONE' ? 'done' : 'active');
+              if (runner.currentPhase !== 'writing') {
                 transitionLivePhase('thinking', 'Đang suy nghĩ...');
               }
             }
 
             if (stepType === 'thinking' || stepType === 'thought') {
               const icon = stepState === 'DONE' ? '🧠' : '⏳';
-              if (!thoughtByStep.has(`thought_${idx ?? 0}`)) {
-                assistantUi.upsertLog(
+              if (!runner.thoughtByStep.has(`thought_${idx ?? 0}`)) {
+                runner.upsertRunnerLog(
                   `step_${idx}`,
                   `${icon} ${stepState === 'DONE' ? 'Đã suy nghĩ xong' : 'Đang suy nghĩ...'}`,
                   stepState === 'DONE' ? 'done' : 'active'
                 );
               }
-              if (currentPhase !== 'writing') {
+              if (runner.currentPhase !== 'writing') {
                 transitionLivePhase('thinking', 'Đang suy nghĩ...');
               }
               return;
@@ -2558,27 +4045,27 @@
             if (stepType === 'agent_response') {
               if (typeof su.text_delta === 'string' && su.text_delta.length > 0) {
                 if (
-                  lastResponseStepIndex !== null &&
+                  runner.lastResponseStepIndex !== null &&
                   idx !== undefined &&
-                  idx !== lastResponseStepIndex &&
-                  fullMarkdown.length > 0 &&
-                  !fullMarkdown.endsWith('\n\n')
+                  idx !== runner.lastResponseStepIndex &&
+                  runner.fullMarkdown.length > 0 &&
+                  !runner.fullMarkdown.endsWith('\n\n')
                 ) {
-                  fullMarkdown += fullMarkdown.endsWith('\n') ? '\n' : '\n\n';
+                  runner.fullMarkdown += runner.fullMarkdown.endsWith('\n') ? '\n' : '\n\n';
                 }
-                if (idx !== undefined) lastResponseStepIndex = idx;
-                fullMarkdown += su.text_delta;
+                if (idx !== undefined) runner.lastResponseStepIndex = idx;
+                runner.fullMarkdown += su.text_delta;
 
-                if (su.text_delta.trim().length > 0 || currentPhase !== 'writing') {
+                if (su.text_delta.trim().length > 0 || runner.currentPhase !== 'writing') {
                   transitionLivePhase('writing', 'Đang viết...');
                 }
                 scheduleMarkdownRender(true);
               }
 
               if (su.usage && typeof su.usage.thinking_tokens === 'number' && su.usage.thinking_tokens > 0) {
-                thinkingTokensTotal += su.usage.thinking_tokens;
+                runner.thinkingTokensTotal += su.usage.thinking_tokens;
                 const dur = typeof su.duration_seconds === 'number' ? ` (${su.duration_seconds.toFixed(1)}s)` : '';
-                assistantUi.upsertLog(
+                runner.upsertRunnerLog(
                   `thinking_usage_${idx}`,
                   `🧠 Suy luận nội bộ: ${su.usage.thinking_tokens} tokens${dur}`,
                   'done'
@@ -2594,24 +4081,24 @@
               const key = `tool_${idx ?? toolName}`;
 
               if (stepState === 'ACTIVE') {
-                toolCount += 1;
-                assistantUi.upsertLog(key, `⏳ [${toolName}] ${paramsSummary}`, 'active');
+                runner.toolCount += 1;
+                runner.upsertRunnerLog(key, `⏳ [${toolName}] ${paramsSummary}`, 'active');
                 transitionLivePhase('thinking', `Đang suy nghĩ · chạy ${toolName}...`);
               } else if (stepState === 'ERROR') {
                 const errMsg = su.tool_info && su.tool_info.error && su.tool_info.error.message
                   ? `\n   ↳ ${su.tool_info.error.message}`
                   : '';
-                assistantUi.upsertLog(key, `❌ [${toolName}] ${paramsSummary}${dur}${errMsg}`, 'error');
+                runner.upsertRunnerLog(key, `❌ [${toolName}] ${paramsSummary}${dur}${errMsg}`, 'error');
                 transitionLivePhase('thinking', 'Đang suy nghĩ...');
               } else {
-                assistantUi.upsertLog(key, `✅ [${toolName}] ${paramsSummary}${dur}`, 'done');
+                runner.upsertRunnerLog(key, `✅ [${toolName}] ${paramsSummary}${dur}`, 'done');
                 transitionLivePhase('thinking', 'Đang suy nghĩ...');
               }
               return;
             }
 
             if (stepType) {
-              assistantUi.upsertLog(
+              runner.upsertRunnerLog(
                 `other_${idx ?? Date.now()}`,
                 `• ${stepType} (${stepState})`,
                 stepState === 'ERROR' ? 'error' : 'done'
@@ -2622,117 +4109,132 @@
 
           if (evt.event === 'result' && evt.result) {
             const r = evt.result;
-            if (r.conversation_id) updateSessionId(r.conversation_id);
+            if (!runner.isSubagent && r.conversation_id) {
+              updateTabMetaInMemory({ sessionId: r.conversation_id });
+            }
 
-            if (!fullMarkdown && typeof r.response === 'string' && r.response.trim()) {
-              fullMarkdown = r.response;
+            if (!runner.fullMarkdown && typeof r.response === 'string' && r.response.trim()) {
+              runner.fullMarkdown = r.response;
               transitionLivePhase('writing', 'Đang viết...');
             }
 
             if (r.status === 'ERROR' && r.error) {
-              if (r.finished_reason === 'interrupted' || (stoppedFlag && /context canceled/i.test(r.error))) {
-                stoppedFlag = true;
+              if (r.finished_reason === 'interrupted' || ((runner.stoppedFlag || runner.userStopped) && /context canceled/i.test(r.error))) {
+                runner.stoppedFlag = true;
               } else {
-                noticeMessage = r.error;
+                runner.noticeMessage = r.error;
               }
-            } else if (Array.isArray(r.denied_actions) && r.denied_actions.length > 0 && !fullMarkdown.trim()) {
+            } else if (Array.isArray(r.denied_actions) && r.denied_actions.length > 0 && !runner.fullMarkdown.trim()) {
               const names = r.denied_actions.map((d) => d.display_name || d.action).join(', ');
-              noticeMessage = `Công cụ (${names}) cần quyền thực thi trong chế độ headless nên đã bị từ chối. Hãy thử đổi Mode sang "auto" hoặc cấu hình quyền trong settings.json.`;
+              runner.noticeMessage = `Công cụ (${names}) cần quyền thực thi trong chế độ headless nên đã bị từ chối. Hãy thử đổi Mode sang "auto" hoặc cấu hình quyền trong settings.json.`;
             }
 
-            if (r.usage && typeof r.usage.total_tokens === 'number') {
-              resultTotalTokens = r.usage.total_tokens;
+            if (runner.latestTurnContextTokens === 0 && r.usage) {
+              applyStepUsageSnapshot(r.usage);
             }
           }
         };
 
-        try {
-          const response = await fetch('/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              prompt,
-              cwd: state.cwd,
-              model: state.model,
-              mode: state.mode,
-              effort: state.effort,
-              sessionId: state.sessionId,
-            }),
-            signal: controller.signal,
-          });
-
-          if (!response.ok) {
-            let errText = `Lỗi HTTP ${response.status}`;
+        const processSseFrame = (frame) => {
+          const lines = frame.split('\n');
+          for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            const rawJson = line.slice(5).trim();
+            if (!rawJson) continue;
             try {
-              const errJson = await response.json();
-              if (errJson && errJson.error) errText = errJson.error;
+              const payload = JSON.parse(rawJson);
+              runner.lastActivityAt = Date.now();
+
+              if (typeof payload.turnId === 'string' && payload.turnId && runner.turnId !== payload.turnId) {
+                runner.turnId = payload.turnId;
+              }
+
+              if (typeof payload.seq === 'number') {
+                if (payload.seq <= runner.lastSeq) continue;
+                runner.lastSeq = payload.seq;
+              }
+
+              if (payload.type === 'status') {
+                if (payload.subagent) {
+                  runner.isSubagent = true;
+                  runner.subagentMeta = payload.subagent;
+                  if (runner.isViewingThisTab()) {
+                    runner.domUi.setSubagentBadge(payload.subagent);
+                  }
+                }
+                if (!runner.isSubagent && payload.sessionId) {
+                  updateTabMetaInMemory({ sessionId: payload.sessionId });
+                }
+                if (payload.tabTitle) {
+                  updateTabMetaInMemory({ title: payload.tabTitle });
+                }
+                if (typeof payload.startedAt === 'number' && payload.startedAt > 0) {
+                  runner.startedAt = payload.startedAt;
+                  if (runner.isViewingThisTab()) {
+                    runner.domUi.setStartedAtEpoch(payload.startedAt);
+                  }
+                }
+                if (payload.reusedWorker) {
+                  runner.reusedWarmWorker = true;
+                  if (runner.isViewingThisTab()) {
+                    runner.domUi.setWarmWorker(true);
+                  }
+                  runner.upsertRunnerLog(
+                    'warm_worker',
+                    '⚡ Tái sử dụng tiến trình agy nền (bỏ qua khởi động lạnh)',
+                    'done'
+                  );
+                }
+                if (payload.phase === 'thinking' && runner.currentPhase === 'init') {
+                  transitionLivePhase('thinking', 'Đang suy nghĩ...');
+                }
+              } else if (payload.type === 'agy') {
+                handleAgyEvent(payload.data);
+              } else if (payload.type === 'stderr' && payload.text) {
+                const key = payload.seq ? `stderr_${payload.seq}` : `stderr_${Date.now()}`;
+                runner.upsertRunnerLog(key, `⚠️ ${payload.text}`, 'error');
+              } else if (payload.type === 'raw' && payload.text) {
+                const key = payload.seq ? `raw_${payload.seq}` : `raw_${Date.now()}`;
+                runner.upsertRunnerLog(key, payload.text, 'done');
+              } else if (payload.type === 'error' && payload.error) {
+                runner.noticeMessage = payload.error;
+                const key = payload.seq ? `proc_err_${payload.seq}` : `proc_err_${Date.now()}`;
+                runner.upsertRunnerLog(key, `❌ ${payload.error}`, 'error');
+              } else if (payload.type === 'done') {
+                runner.receivedDone = true;
+                if (payload.reusedWorker) runner.reusedWarmWorker = true;
+                if (!runner.isSubagent && payload.tokenBreakdown) {
+                  updateTabMetaInMemory({
+                    contextTokens: Number(payload.contextTokens) || payload.tokenBreakdown.contextTokens || 0,
+                    tokenBreakdown: payload.tokenBreakdown,
+                  });
+                }
+                if (!runner.isSubagent && payload.sessionId) {
+                  updateTabMetaInMemory({ sessionId: payload.sessionId });
+                }
+                if (payload.stoppedByUser) {
+                  runner.stoppedFlag = true;
+                  runner.upsertRunnerLog('stopped', '⏹ Đã dừng tiến trình theo yêu cầu người dùng.', 'error');
+                } else if (payload.code !== 0 && payload.code !== null && !runner.fullMarkdown.trim() && !runner.noticeMessage) {
+                  runner.noticeMessage = `Tiến trình agy kết thúc với mã thoát ${payload.code}. Mở nhật ký bên trên để xem chi tiết.`;
+                }
+              }
             } catch {
-              // ignore
+              // ignore malformed SSE line
             }
-            noticeMessage = errText;
-            assistantUi.upsertLog('http_err', `❌ ${errText}`, 'error');
-            return;
           }
+        };
 
-          if (!response.body) {
-            throw new Error('Trình duyệt không hỗ trợ đọc ReadableStream.');
-          }
-
+        const readSseStream = async (response) => {
+          if (!response.body) throw new Error('Trình duyệt không hỗ trợ ReadableStream.');
           const reader = response.body.getReader();
           const decoder = new TextDecoder('utf-8');
           let sseBuffer = '';
 
-          const processSseFrame = (frame) => {
-            const lines = frame.split('\n');
-            for (const line of lines) {
-              if (!line.startsWith('data:')) continue;
-              const rawJson = line.slice(5).trim();
-              if (!rawJson) continue;
-              try {
-                const payload = JSON.parse(rawJson);
-                if (payload.type === 'status') {
-                  if (payload.sessionId) updateSessionId(payload.sessionId);
-                  if (payload.reusedWorker) {
-                    reusedWarmWorker = true;
-                    assistantUi.setWarmWorker(true);
-                    assistantUi.upsertLog(
-                      'warm_worker',
-                      `⚡ Tái sử dụng tiến trình agy nền (bỏ qua khởi động lạnh)`,
-                      'done'
-                    );
-                  }
-                  if (payload.phase === 'thinking' && currentPhase === 'init') {
-                    transitionLivePhase('thinking', 'Đang suy nghĩ...');
-                  }
-                } else if (payload.type === 'agy') {
-                  handleAgyEvent(payload.data);
-                } else if (payload.type === 'stderr' && payload.text) {
-                  assistantUi.upsertLog(`stderr_${Date.now()}_${Math.random()}`, `⚠️ ${payload.text}`, 'error');
-                } else if (payload.type === 'raw' && payload.text) {
-                  assistantUi.upsertLog(`raw_${Date.now()}_${Math.random()}`, payload.text, 'done');
-                } else if (payload.type === 'error' && payload.error) {
-                  noticeMessage = payload.error;
-                  assistantUi.upsertLog(`proc_err_${Date.now()}`, `❌ ${payload.error}`, 'error');
-                } else if (payload.type === 'done') {
-                  if (payload.reusedWorker) {
-                    reusedWarmWorker = true;
-                  }
-                  if (payload.stoppedByUser) {
-                    stoppedFlag = true;
-                    assistantUi.upsertLog('stopped', '⏹ Đã dừng tiến trình theo yêu cầu người dùng.', 'error');
-                  } else if (payload.code !== 0 && payload.code !== null && !fullMarkdown.trim() && !noticeMessage) {
-                    noticeMessage = `Tiến trình agy kết thúc với mã thoát ${payload.code}. Mở nhật ký bên trên để xem chi tiết.`;
-                  }
-                }
-              } catch {
-                // Bỏ qua dòng SSE lỗi JSON
-              }
-            }
-          };
-
           while (true) {
             const { value, done } = await reader.read();
             if (done) break;
+            runner.lastActivityAt = Date.now();
             sseBuffer += decoder.decode(value, { stream: true });
 
             let boundaryIdx;
@@ -2747,69 +4249,566 @@
           if (sseBuffer.trim()) {
             processSseFrame(sseBuffer);
           }
-        } catch (err) {
-          if (err && err.name === 'AbortError') {
-            stoppedFlag = true;
-            assistantUi.upsertLog('aborted', '⏹ Kết nối đã được ngắt.', 'error');
-          } else {
-            noticeMessage = `Mất kết nối tới server: ${err.message || err}`;
-            assistantUi.upsertLog('net_err', `❌ ${noticeMessage}`, 'error');
+        };
+
+        const abortForReconnect = (reason) => {
+          if (runner.receivedDone || runner.userStopped) return;
+          if (runner.streamAbort) {
+            runner.abortReason = reason || 'reconnect';
+            try {
+              runner.streamAbort.abort();
+            } catch {
+              // ignore
+            }
+          }
+          if (runner.wakeWaitResolver) {
+            const resolveWake = runner.wakeWaitResolver;
+            runner.wakeWaitResolver = null;
+            resolveWake();
+          }
+        };
+
+        const waitForWakeOrTimeout = (ms) =>
+          new Promise((resolve) => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(t);
+              if (runner.wakeWaitResolver === finish) runner.wakeWaitResolver = null;
+              resolve();
+            };
+            const t = setTimeout(finish, ms);
+            runner.wakeWaitResolver = finish;
+          });
+
+        const onAppWakeUp = async () => {
+          if (document.visibilityState === 'hidden') return;
+          acquireScreenWakeLock();
+          if (runner.receivedDone || runner.userStopped) return;
+
+          if (runner.wakeWaitResolver) {
+            const resolveWake = runner.wakeWaitResolver;
+            runner.wakeWaitResolver = null;
+            resolveWake();
+          }
+
+          if (runner.statusProbeInFlight) return;
+          runner.statusProbeInFlight = true;
+          try {
+            const stRes = await fetch(`/api/turn/status?tabId=${encodeURIComponent(tabId)}`, { cache: 'no-store' });
+            if (stRes.ok) {
+              const stData = await stRes.json();
+              if (Array.isArray(stData.runningTabIds)) {
+                state.runningTabIds = new Set(stData.runningTabIds);
+                for (const localTid of state.tabRunners.keys()) state.runningTabIds.add(localTid);
+                renderTabBar();
+              }
+              if (stData && stData.hasTurn && stData.turn) {
+                if (!runner.turnId) runner.turnId = stData.turn.turnId;
+                if (stData.turn.turnId === runner.turnId) {
+                  const idleMs = Date.now() - runner.lastActivityAt;
+                  const serverAhead = Number(stData.turn.lastSeq || 0) > runner.lastSeq;
+                  if (
+                    (stData.turn.completed && !runner.receivedDone && idleMs > 500) ||
+                    (serverAhead && idleMs > 1200) ||
+                    idleMs > 14000
+                  ) {
+                    abortForReconnect('stale_on_wakeup');
+                  }
+                }
+              }
+            }
+          } catch {
+            // ignore
+          } finally {
+            runner.statusProbeInFlight = false;
+          }
+        };
+
+        document.addEventListener('visibilitychange', onAppWakeUp);
+        window.addEventListener('pageshow', onAppWakeUp);
+        window.addEventListener('focus', onAppWakeUp);
+        window.addEventListener('online', onAppWakeUp);
+
+        const watchdogInterval = setInterval(() => {
+          if (document.visibilityState === 'visible' && Date.now() - runner.lastActivityAt > 15000) {
+            onAppWakeUp();
+          }
+        }, 7000);
+
+        let usedInitialPost = false;
+        let visibleRetryCount = 0;
+        const MAX_VISIBLE_RETRIES = 10;
+
+        try {
+          if (!isNewPrompt) {
+            runner.upsertRunnerLog('bg_resume', '🔄 Đã kết nối lại tiến trình đang chạy ngầm trên server', 'done');
+          }
+
+          while (!runner.receivedDone && !runner.userStopped) {
+            const abortCtrl = new AbortController();
+            runner.streamAbort = abortCtrl;
+            runner.abortReason = '';
+
+            try {
+              let response;
+              if (isNewPrompt && !usedInitialPost) {
+                usedInitialPost = true;
+                response = await fetch('/api/chat', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(requestBody),
+                  signal: abortCtrl.signal,
+                });
+
+                if (!response.ok) {
+                  let errText = `Lỗi HTTP ${response.status}`;
+                  try {
+                    const errJson = await response.json();
+                    if (errJson && errJson.error) errText = errJson.error;
+                  } catch {
+                    // ignore
+                  }
+                  runner.noticeMessage = errText;
+                  runner.upsertRunnerLog('http_err', `❌ ${errText}`, 'error');
+                  break;
+                }
+              } else {
+                if (!runner.turnId) {
+                  const stRes = await fetch(`/api/turn/status?tabId=${encodeURIComponent(tabId)}`, {
+                    cache: 'no-store',
+                    signal: abortCtrl.signal,
+                  });
+                  if (stRes.ok) {
+                    const stData = await stRes.json();
+                    if (stData && stData.hasTurn && stData.turn) {
+                      runner.turnId = stData.turn.turnId;
+                    }
+                  }
+                }
+
+                if (!runner.turnId) {
+                  runner.noticeMessage = 'Không tìm thấy phiên chạy ngầm trên server để đồng bộ lại.';
+                  runner.upsertRunnerLog('missing_turn', `⚠️ ${runner.noticeMessage}`, 'error');
+                  break;
+                }
+
+                const streamUrl = `/api/turn/stream?turnId=${encodeURIComponent(runner.turnId)}&since=${runner.lastSeq}`;
+                response = await fetch(streamUrl, {
+                  method: 'GET',
+                  cache: 'no-store',
+                  signal: abortCtrl.signal,
+                });
+
+                if (response.status === 404) {
+                  runner.noticeMessage = 'Phiên chạy ngầm không còn trên server.';
+                  runner.upsertRunnerLog('reconnect_404', `⚠️ ${runner.noticeMessage}`, 'error');
+                  break;
+                }
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+              }
+
+              visibleRetryCount = 0;
+              runner.lastActivityAt = Date.now();
+              await readSseStream(response);
+
+              if (runner.receivedDone || runner.userStopped) break;
+            } catch {
+              if (runner.userStopped) {
+                runner.stoppedFlag = true;
+                if (!runner.localOnlyAborted) {
+                  runner.upsertRunnerLog('aborted', '⏹ Đã dừng tiến trình theo yêu cầu người dùng.', 'error');
+                }
+                break;
+              }
+              if (runner.abortReason === 'stale_on_wakeup') continue;
+            }
+
+            if (runner.receivedDone || runner.userStopped) break;
+
+            if (document.visibilityState === 'hidden') {
+              await waitForWakeOrTimeout(15000);
+              continue;
+            }
+
+            visibleRetryCount += 1;
+            if (visibleRetryCount > MAX_VISIBLE_RETRIES) {
+              runner.noticeMessage = 'Mất kết nối tới server Pocket AGY. Hãy kiểm tra Termux / node server.js.';
+              runner.upsertRunnerLog('net_err', `❌ ${runner.noticeMessage}`, 'error');
+              break;
+            }
+
+            runner.phaseLabel = `Đang đồng bộ lại luồng ngầm (lần ${visibleRetryCount})...`;
+            if (runner.isViewingThisTab()) {
+              runner.domUi.setLivePhase(runner.currentPhase === 'writing' ? 'writing' : 'thinking', runner.phaseLabel);
+            }
+            const delayMs = Math.min(400 * Math.pow(1.5, visibleRetryCount - 1), 3000);
+            await waitForWakeOrTimeout(delayMs);
           }
         } finally {
-          if (renderTimer !== null) {
-            clearTimeout(renderTimer);
-            renderTimer = null;
+          clearInterval(watchdogInterval);
+          document.removeEventListener('visibilitychange', onAppWakeUp);
+          window.removeEventListener('pageshow', onAppWakeUp);
+          window.removeEventListener('focus', onAppWakeUp);
+          window.removeEventListener('online', onAppWakeUp);
+
+          if (runner.renderTimer !== null) {
+            clearTimeout(runner.renderTimer);
+            runner.renderTimer = null;
           }
-          const turnSeconds = assistantUi.getElapsedSeconds();
-          assistantUi.stopLiveStatus();
 
-          state.abortController = null;
-          setStreamingUi(false);
+          state.tabRunners.delete(tabId);
+          state.runningTabIds.delete(tabId);
+          renderTabBar();
 
-          const turnTokens = stepTokensTotal > 0 ? stepTokensTotal : resultTotalTokens;
-          const metaParts = [];
-          if (turnSeconds > 0) metaParts.push(`${turnSeconds.toFixed(1)}s`);
-          if (turnTokens > 0) metaParts.push(`${turnTokens.toLocaleString('vi-VN')} tokens`);
-          if (reusedWarmWorker) metaParts.push('⚡ Warm');
-          if (stoppedFlag) metaParts.push('Đã dừng');
-          const metaSummary = metaParts.join(' · ');
+          if (!runner.localOnlyAborted) {
+            const turnSeconds = Math.max(0, (Date.now() - runner.startedAt) / 1000);
+            const metaParts = [];
+            if (runner.subagentMeta) metaParts.push(`@${runner.subagentMeta.handle}`);
+            if (turnSeconds > 0) metaParts.push(`${turnSeconds.toFixed(1)}s`);
+            if (runner.latestTurnContextTokens > 0) {
+              metaParts.push(`${runner.latestTurnContextTokens.toLocaleString('vi-VN')} ctx tokens`);
+            }
+            if (runner.reusedWarmWorker) metaParts.push('⚡ Warm');
+            if (runner.stoppedFlag) metaParts.push('Đã dừng');
+            const metaSummary = metaParts.join(' · ');
 
-          assistantUi.renderText(fullMarkdown, false);
-          assistantUi.setNotice(noticeMessage);
-          assistantUi.setMeta(metaSummary);
-          finalizeLogSummary();
+            finalizeLogSummary();
 
-          state.historyRecords.push({
-            role: 'assistant',
-            text: fullMarkdown,
-            logs: assistantUi.getLogsSnapshot(),
-            notice: noticeMessage,
-            meta: metaSummary,
-          });
-          persistMessagesSnapshot();
-          scrollToBottom(false);
+            const assistantRecord = {
+              role: 'assistant',
+              text: runner.fullMarkdown,
+              logs: runner.getLogsArray().map((x) => ({ text: x.text, statusClass: x.statusClass })),
+              notice: runner.noticeMessage,
+              meta: metaSummary,
+              subagent: runner.subagentMeta || null,
+            };
+
+            const cachedMsgs = state.messagesByTab.get(tabId) || [];
+            cachedMsgs.push(assistantRecord);
+            state.messagesByTab.set(tabId, cachedMsgs);
+
+            // CHỈ cập nhật DOM khung chat nếu người dùng đang xem đúng Tab này!
+            if (runner.isViewingThisTab()) {
+              runner.domUi.stopLiveStatus();
+              if (runner.subagentMeta) runner.domUi.setSubagentBadge(runner.subagentMeta);
+              runner.domUi.renderText(runner.fullMarkdown, false);
+              runner.domUi.setNotice(runner.noticeMessage);
+              runner.domUi.setMeta(metaSummary);
+              scrollToBottom(false);
+            } else {
+              runner.detachDom();
+            }
+          }
+
+          syncHeaderSummary();
         }
       }
 
-      async function stopCurrentRun() {
-        if (!state.isStreaming) return;
+      // ===== GỬI LỆNH MỚI TRÊN TAB HIỆN TẠI =====
+      async function sendPrompt(overridePromptText) {
+        const tabId = state.activeTabId;
+        if (!tabId || state.tabRunners.has(tabId)) return;
+        if (state.pendingAttachments.some((a) => a.uploading)) {
+          showToast('Vui lòng chờ tải xong file đính kèm...');
+          return;
+        }
+
+        const rawPrompt = typeof overridePromptText === 'string' ? overridePromptText : els.promptInput.value;
+        const readyAttachments = state.pendingAttachments
+          .filter((a) => !a.uploading && a.id)
+          .map((a) => ({
+            id: a.id,
+            name: a.name,
+            size: a.size,
+            mime: a.mime,
+            isImage: a.isImage,
+            previewUrl: a.previewUrl,
+          }));
+
+        if (!rawPrompt.trim() && readyAttachments.length === 0) return;
+
+        hideSlashMenu();
+        els.tokenPopover.classList.remove('open');
+        toggleSettings(false);
+
+        state.cwd = els.cwdInput.value.trim() || '/root/pocket-agy';
+        state.model = els.modelSelect.value || 'Auto';
+        state.mode = els.modeSelect.value || 'auto';
+        state.effort = els.effortSelect.value || 'Default';
+
+        localStorage.setItem(STORAGE_KEYS.cwd, state.cwd);
+        localStorage.setItem(STORAGE_KEYS.model, state.model);
+        localStorage.setItem(STORAGE_KEYS.mode, state.mode);
+        localStorage.setItem(STORAGE_KEYS.effort, state.effort);
+
+        const curTab = getCurrentTabMeta();
+        if (curTab) {
+          curTab.cwd = state.cwd;
+          curTab.model = state.model;
+          curTab.mode = state.mode;
+          curTab.effort = state.effort;
+        }
+
+        if (typeof overridePromptText !== 'string') {
+          els.promptInput.value = '';
+          autoResizeTextarea();
+        }
+        state.pendingAttachments = [];
+        renderPendingAttachments();
+        syncHeaderSummary();
+        state.stickToBottom = true;
+
+        // Nhận diện nhanh nếu gọi @subagent ở đầu câu để hiển thị huy hiệu ngay lập tức
+        let matchedSubagentMeta = null;
+        const mention = rawPrompt.match(/^\s*@([a-zA-Z0-9_-]{1,32})(?:\s+[\s\S]*)?$/);
+        if (mention) {
+          const sa = state.subagents.find((s) => s.handle === mention[1].toLowerCase());
+          if (sa) {
+            matchedSubagentMeta = {
+              id: sa.id,
+              handle: sa.handle,
+              name: sa.name,
+              model: sa.model && sa.model !== 'Auto' ? sa.model : state.model,
+            };
+          }
+        }
+
+        const displayPrompt = rawPrompt.trim() ? rawPrompt : 'Hãy phân tích tệp đính kèm này.';
+        appendUserMessageDom(displayPrompt, readyAttachments);
+
+        const cachedMsgs = state.messagesByTab.get(tabId) || [];
+        cachedMsgs.push({
+          role: 'user',
+          text: displayPrompt,
+          attachments: readyAttachments,
+          subagent: matchedSubagentMeta,
+        });
+        state.messagesByTab.set(tabId, cachedMsgs);
+
+        await executeTurnStreamForTab({
+          tabId,
+          isNewPrompt: true,
+          promptText: displayPrompt,
+          resumeTurnMeta: matchedSubagentMeta
+            ? { isSubagent: true, subagent: matchedSubagentMeta }
+            : null,
+          requestBody: {
+            tabId,
+            prompt: rawPrompt,
+            cwd: state.cwd,
+            model: state.model,
+            mode: state.mode,
+            effort: state.effort,
+            sessionId: state.sessionId,
+            attachments: readyAttachments.map((a) => ({ id: a.id })),
+          },
+        });
+      }
+
+      async function stopCurrentTabRun() {
+        const tabId = state.activeTabId;
+        if (!tabId) return;
+        const runner = state.tabRunners.get(tabId);
+        if (!runner) return;
+
         els.sendOrStopBtn.disabled = true;
         els.sendOrStopBtn.textContent = 'Đang dừng...';
         try {
-          await fetch('/api/stop', { method: 'POST' });
+          await fetch('/api/stop', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tabId, turnId: runner.turnId }),
+          });
         } catch {
-          if (state.abortController) {
-            state.abortController.abort();
-          }
+          runner.markUserStopped();
         }
         setTimeout(() => {
-          if (state.isStreaming && state.abortController) {
-            state.abortController.abort();
+          if (state.tabRunners.get(tabId) === runner) {
+            runner.markUserStopped();
           }
-        }, 3000);
+        }, 2800);
       }
 
-      // ===== Sự kiện Copy khối code (event delegation) =====
+      // ===== KHỞI ĐỘNG ỨNG DỤNG & ĐỒNG BỘ KHO TAB TRÊN SERVER =====
+      async function bootstrapTabsFromServer() {
+        try {
+          const res = await fetch('/api/tabs?includeActive=1', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+
+          // Hỗ trợ di trú nhẹ lịch sử localStorage cũ nếu kho server vừa khởi tạo trống lần đầu
+          if (
+            data.isFreshBootstrap &&
+            !localStorage.getItem(STORAGE_KEYS.legacyMigrated) &&
+            data.activeTabId
+          ) {
+            localStorage.setItem(STORAGE_KEYS.legacyMigrated, '1');
+            let legacyMsgs = [];
+            try {
+              legacyMsgs = JSON.parse(localStorage.getItem(STORAGE_KEYS.messages) || '[]');
+            } catch {
+              legacyMsgs = [];
+            }
+            const legacySid = localStorage.getItem(STORAGE_KEYS.sessionId) || '';
+            if (Array.isArray(legacyMsgs) && legacyMsgs.length > 0) {
+              const impRes = await fetch('/api/tabs/import', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  id: data.activeTabId,
+                  messages: legacyMsgs,
+                  sessionId: legacySid,
+                  cwd: state.cwd,
+                  model: state.model,
+                  mode: state.mode,
+                  effort: state.effort,
+                }),
+              });
+              if (impRes.ok) {
+                const impData = await impRes.json();
+                applyServerTabsIndex(impData);
+                state.activeTabId = impData.activeTabId;
+                state.messagesByTab.set(impData.activeTabId, impData.messages || []);
+                renderMessagesForActiveTab(impData.messages || []);
+                syncHeaderSummary();
+                return;
+              }
+            }
+          }
+
+          applyServerTabsIndex(data);
+
+          const savedTabPref = localStorage.getItem(STORAGE_KEYS.activeTabId) || '';
+          const validSavedOpenTab = state.tabs.find((t) => t.id === savedTabPref && !t.archived);
+          const targetTabId = validSavedOpenTab ? validSavedOpenTab.id : data.activeTabId;
+
+          if (data.activeDetail && data.activeDetail.tab && data.activeDetail.tab.id === targetTabId) {
+            state.activeTabId = targetTabId;
+            state.messagesByTab.set(targetTabId, data.activeDetail.messages || []);
+            renderTabBar();
+            renderMessagesForActiveTab(data.activeDetail.messages || []);
+            syncHeaderSummary();
+          } else if (targetTabId) {
+            await switchTab(targetTabId);
+          }
+
+          // Kiểm tra nếu Tab đang mở có tiến trình chạy ngầm trên server
+          if (state.activeTabId) {
+            const stRes = await fetch(`/api/turn/status?tabId=${encodeURIComponent(state.activeTabId)}`, { cache: 'no-store' });
+            if (stRes.ok) {
+              const stData = await stRes.json();
+              if (Array.isArray(stData.runningTabIds)) {
+                state.runningTabIds = new Set(stData.runningTabIds);
+                renderTabBar();
+              }
+              if (stData.hasTurn && stData.turn && !stData.turn.completed) {
+                executeTurnStreamForTab({
+                  tabId: state.activeTabId,
+                  isNewPrompt: false,
+                  promptText: stData.turn.prompt,
+                  resumeTurnMeta: stData.turn,
+                });
+              }
+            }
+          }
+        } catch {
+          // ignore offline startup
+        }
+      }
+
+      // ===== KHỞI ĐỘNG LẠI SERVER TỪ WEB UI =====
+      async function triggerServerRestart() {
+        const confirmed = window.confirm(
+          'Khởi động lại tiến trình node server.js ngay bây giờ?\n(Các lượt đang chạy nếu có sẽ dừng và trình duyệt sẽ tự động kết nối lại sau vài giây)'
+        );
+        if (!confirmed) return;
+
+        const prevBootId = state.serverBootId;
+        els.restartServerBtn.disabled = true;
+        els.restartServerBtn.textContent = '⏳ Đang khởi động lại...';
+        showToast('🔄 Đang khởi động lại Server...', 8000);
+
+        try {
+          await fetch('/api/server/restart', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+        } catch {
+          // Kết nối có thể đóng ngay lúc server restart
+        }
+
+        let alive = false;
+        for (let i = 0; i < 35; i++) {
+          await new Promise((r) => setTimeout(r, 450));
+          try {
+            const checkRes = await fetch('/api/ui', { cache: 'no-store' });
+            if (checkRes.ok) {
+              const uiData = await checkRes.json();
+              if (!prevBootId || (uiData.serverBootId && uiData.serverBootId !== prevBootId) || i >= 3) {
+                state.serverBootId = uiData.serverBootId || '';
+                alive = true;
+                break;
+              }
+            }
+          } catch {
+            // Chờ cổng mới mở lại
+          }
+        }
+
+        els.restartServerBtn.disabled = false;
+        els.restartServerBtn.textContent = '🔄 Khởi động lại Server';
+
+        if (alive) {
+          showToast('✅ Server đã khởi động lại thành công!', 3000);
+          loadModels(false);
+          loadSubagentsFromServer();
+          bootstrapTabsFromServer();
+        } else {
+          showToast('⚠️ Server chưa phản hồi lại. Hãy kiểm tra Termux.', 4000);
+        }
+      }
+
+      // ===== SỰ KIỆN MODAL TABS & MODAL SUBAGENTS =====
+      function setTabsDrawerOpen(open) {
+        els.tabsModalBackdrop.classList.toggle('open', open);
+        els.tabsModalBackdrop.setAttribute('aria-hidden', String(!open));
+        if (open) {
+          toggleSettings(false);
+          els.tokenPopover.classList.remove('open');
+          fetch('/api/tabs', { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+              if (d) applyServerTabsIndex(d);
+              renderTabsArchiveList();
+            })
+            .catch(() => renderTabsArchiveList());
+        }
+      }
+
+      function setSubagentModalOpen(open, initialPane = 'agents') {
+        els.subagentModalBackdrop.classList.toggle('open', open);
+        els.subagentModalBackdrop.setAttribute('aria-hidden', String(!open));
+        if (open) {
+          toggleSettings(false);
+          els.tokenPopover.classList.remove('open');
+          switchSubagentModalPane(initialPane);
+          renderSubagentsList();
+          renderCustomModelsList();
+        }
+      }
+
+      function switchSubagentModalPane(paneName) {
+        els.saModalTabs.querySelectorAll('.ui-tab-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.satab === paneName);
+        });
+        els.saPaneAgents.classList.toggle('active', paneName === 'agents');
+        els.saPaneModels.classList.toggle('active', paneName === 'models');
+      }
+
+      // Copy code button delegation
       els.messagesList.addEventListener('click', async (e) => {
         const copyBtn = e.target.closest('.copy-code-btn');
         if (!copyBtn) return;
@@ -2817,31 +4816,7 @@
         const codeEl = wrap ? wrap.querySelector('pre code') : null;
         if (!codeEl) return;
 
-        const text = codeEl.textContent || '';
-        let ok = false;
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          try {
-            await navigator.clipboard.writeText(text);
-            ok = true;
-          } catch {
-            ok = false;
-          }
-        }
-        if (!ok) {
-          const temp = document.createElement('textarea');
-          temp.value = text;
-          temp.style.position = 'fixed';
-          temp.style.opacity = '0';
-          document.body.appendChild(temp);
-          temp.select();
-          try {
-            ok = document.execCommand('copy');
-          } catch {
-            ok = false;
-          }
-          document.body.removeChild(temp);
-        }
-
+        const ok = await copyTextReliable(codeEl.textContent || '');
         if (ok) {
           copyBtn.textContent = 'Đã chép ✓';
           copyBtn.classList.add('copied');
@@ -2852,20 +4827,248 @@
         }
       });
 
-      // ===== Gắn các sự kiện điều khiển =====
+      // Token Popover events
+      els.tokenBadgeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextOpen = !els.tokenPopover.classList.contains('open');
+        if (nextOpen) {
+          toggleSettings(false);
+          updateTokenDisplay();
+        }
+        els.tokenPopover.classList.toggle('open', nextOpen);
+      });
+
+      els.closeTokenPopoverBtn.addEventListener('click', () => {
+        els.tokenPopover.classList.remove('open');
+      });
+
+      document.addEventListener('click', (e) => {
+        if (
+          els.tokenPopover.classList.contains('open') &&
+          !els.tokenPopover.contains(e.target) &&
+          !els.tokenBadgeBtn.contains(e.target)
+        ) {
+          els.tokenPopover.classList.remove('open');
+        }
+        if (
+          els.slashMenuPopup.classList.contains('open') &&
+          !els.slashMenuPopup.contains(e.target) &&
+          e.target !== els.promptInput
+        ) {
+          hideSlashMenu();
+        }
+      });
+
+      els.fillCompactBtn.addEventListener('click', () => {
+        els.tokenPopover.classList.remove('open');
+        els.promptInput.value = '/compact';
+        autoResizeTextarea();
+        updateTokenDisplay();
+        syncComposerActionState();
+        els.promptInput.focus();
+      });
+
+      els.sendCompactNowBtn.addEventListener('click', () => {
+        els.tokenPopover.classList.remove('open');
+        if (isActiveTabStreaming()) {
+          els.promptInput.value = '/compact';
+          autoResizeTextarea();
+          showToast('Tab đang bận — đã điền sẵn /compact vào ô nhập');
+          return;
+        }
+        sendPrompt('/compact');
+      });
+
+      // Tabs Bar & Archive Drawer events
+      els.newTabBtn.addEventListener('click', () => createNewTab());
+      els.newTabInDrawerBtn.addEventListener('click', () => {
+        setTabsDrawerOpen(false);
+        createNewTab();
+      });
+      els.openTabsDrawerBtn.addEventListener('click', () => setTabsDrawerOpen(true));
+      els.closeTabsModalBtn.addEventListener('click', () => setTabsDrawerOpen(false));
+      els.tabsModalBackdrop.addEventListener('click', (e) => {
+        if (e.target === els.tabsModalBackdrop) setTabsDrawerOpen(false);
+      });
+      els.tabsSearchInput.addEventListener('input', () => renderTabsArchiveList());
+      els.tabsFilterGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.filter-pill-btn');
+        if (!btn) return;
+        state.tabsDrawerFilter = btn.dataset.filter || 'all';
+        els.tabsFilterGroup.querySelectorAll('.filter-pill-btn').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        renderTabsArchiveList();
+      });
+
+      // Subagents & Custom Models Modal events
+      els.openSubagentModalTopBtn.addEventListener('click', () => setSubagentModalOpen(true, 'agents'));
+      els.openSubagentsFromSettingsBtn.addEventListener('click', () => setSubagentModalOpen(true, 'agents'));
+      els.openCustomModelsBtn.addEventListener('click', () => setSubagentModalOpen(true, 'models'));
+      els.closeSubagentModalBtn.addEventListener('click', () => setSubagentModalOpen(false));
+      els.subagentModalBackdrop.addEventListener('click', (e) => {
+        if (e.target === els.subagentModalBackdrop) setSubagentModalOpen(false);
+      });
+      els.saModalTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('.ui-tab-btn');
+        if (!btn) return;
+        switchSubagentModalPane(btn.dataset.satab || 'agents');
+      });
+
+      els.clearSubagentFormBtn.addEventListener('click', () => {
+        clearSubagentForm();
+        showToast('Đã làm mới form Subagent');
+      });
+
+      els.saveSubagentBtn.addEventListener('click', async () => {
+        const payload = {
+          id: els.saEditIdInput.value.trim(),
+          handle: els.saHandleInput.value.trim(),
+          name: els.saNameInput.value.trim(),
+          model: els.saModelSelect.value || 'Auto',
+          mode: els.saModeSelect.value || 'auto',
+          effort: els.saEffortSelect.value || 'Default',
+          includeTabContext: els.saIncludeContextToggle.checked,
+          systemPrompt: els.saSystemPromptInput.value.trim(),
+        };
+        try {
+          const res = await fetch('/api/subagents', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.error || 'Không thể lưu Subagent');
+            return;
+          }
+          state.subagents = data.subagents || [];
+          clearSubagentForm();
+          renderSubagentsList();
+          renderQuickPrompts();
+          showToast(`Đã lưu Subagent @${data.subagent.handle}`);
+        } catch {
+          showToast('Lỗi kết nối khi lưu Subagent');
+        }
+      });
+
+      els.resetStarterSubagentsBtn.addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/subagents/reset-defaults', { method: 'POST' });
+          const data = await res.json();
+          if (res.ok) {
+            state.subagents = data.subagents || [];
+            renderSubagentsList();
+            renderQuickPrompts();
+            showToast('Đã khôi phục các Subagent mẫu (@coder, @reviewer, @researcher)');
+          }
+        } catch {
+          showToast('Không thể khôi phục Subagent mẫu');
+        }
+      });
+
+      els.addCustomModelBtn.addEventListener('click', async () => {
+        const id = els.customModelIdInput.value.trim();
+        const label = els.customModelLabelInput.value.trim();
+        const maxTokRaw = els.customModelMaxTokensInput.value.trim();
+        if (!id) {
+          showToast('Vui lòng nhập Model ID');
+          return;
+        }
+        try {
+          const res = await fetch('/api/models/custom', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id,
+              label,
+              maxContextTokens: maxTokRaw ? Number(maxTokRaw) : null,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.error || 'Model ID không hợp lệ');
+            return;
+          }
+          els.customModelIdInput.value = '';
+          els.customModelLabelInput.value = '';
+          els.customModelMaxTokensInput.value = '';
+          state.customModels = data.customModels || [];
+          state.model = data.model.id;
+          localStorage.setItem(STORAGE_KEYS.model, state.model);
+          renderModelOptions(data.models || DEFAULT_MODELS);
+          renderCustomModelsList();
+          syncHeaderSummary();
+          scheduleSaveActiveTabConfig();
+          showToast(`Đã thêm và chọn model: ${data.model.id}`);
+        } catch {
+          showToast('Lỗi kết nối khi lưu model tùy chỉnh');
+        }
+      });
+
+      // Attachments events
+      els.attachFileBtn.addEventListener('click', () => els.chatAttachmentInput.click());
+      els.chatAttachmentInput.addEventListener('change', () => {
+        const files = els.chatAttachmentInput.files;
+        if (files && files.length > 0) {
+          uploadFilesToServer(files);
+        }
+        els.chatAttachmentInput.value = '';
+      });
+
+      els.promptInput.addEventListener('paste', (e) => {
+        if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length > 0) {
+          e.preventDefault();
+          uploadFilesToServer(e.clipboardData.files);
+        }
+      });
+
+      els.copyAttachToCwdToggle.checked = state.copyAttachToCwd;
+      els.copyAttachToCwdToggle.addEventListener('change', () => {
+        state.copyAttachToCwd = els.copyAttachToCwdToggle.checked;
+        localStorage.setItem(STORAGE_KEYS.copyAttachToCwd, state.copyAttachToCwd ? '1' : '0');
+      });
+
+      els.cleanupAttachmentsBtn.addEventListener('click', async () => {
+        els.cleanupAttachmentsBtn.disabled = true;
+        try {
+          const res = await fetch('/api/attachments/cleanup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ maxAgeDays: 0 }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            state.pendingAttachments = [];
+            renderPendingAttachments();
+            syncComposerActionState();
+            els.attachmentsStatsText.textContent = `📎 Kho đính kèm: ${data.count || 0} file · ${data.formattedSize || '0 B'}`;
+            showToast(`Đã dọn ${data.deletedCount || 0} file (${data.formattedFreed || '0 B'})`);
+          }
+        } catch {
+          showToast('Không thể dọn kho đính kèm');
+        } finally {
+          els.cleanupAttachmentsBtn.disabled = false;
+        }
+      });
+
+      // Header & Settings controls
       els.toggleSettingsArea.addEventListener('click', () => toggleSettings());
       els.toggleSettingsBtn.addEventListener('click', () => toggleSettings());
 
-      els.newSessionTopBtn.addEventListener('click', () => resetSession());
+      els.newSessionTopBtn.addEventListener('click', () => resetCurrentTabSession());
       els.newSessionPanelBtn.addEventListener('click', () => {
-        resetSession();
+        resetCurrentTabSession();
         toggleSettings(false);
       });
+
+      els.restartServerBtn.addEventListener('click', () => triggerServerRestart());
 
       els.cwdInput.addEventListener('input', () => {
         state.cwd = els.cwdInput.value.trim() || '/root/pocket-agy';
         localStorage.setItem(STORAGE_KEYS.cwd, state.cwd);
         syncHeaderSummary();
+        scheduleSaveActiveTabConfig();
       });
 
       els.cwdChips.addEventListener('click', (e) => {
@@ -2877,6 +5080,7 @@
         state.cwd = target;
         localStorage.setItem(STORAGE_KEYS.cwd, target);
         syncHeaderSummary();
+        scheduleSaveActiveTabConfig();
         showToast('Đã chọn ' + target);
       });
 
@@ -2884,6 +5088,7 @@
         state.model = els.modelSelect.value;
         localStorage.setItem(STORAGE_KEYS.model, state.model);
         syncHeaderSummary();
+        scheduleSaveActiveTabConfig();
       });
 
       els.refreshModelsBtn.addEventListener('click', () => loadModels(true));
@@ -2892,22 +5097,53 @@
         state.mode = els.modeSelect.value;
         localStorage.setItem(STORAGE_KEYS.mode, state.mode);
         syncHeaderSummary();
+        scheduleSaveActiveTabConfig();
       });
 
       els.effortSelect.addEventListener('change', () => {
         state.effort = els.effortSelect.value;
         localStorage.setItem(STORAGE_KEYS.effort, state.effort);
         syncHeaderSummary();
+        scheduleSaveActiveTabConfig();
       });
 
       els.promptInput.addEventListener('input', () => {
         autoResizeTextarea();
-        if (!state.isStreaming) {
-          els.sendOrStopBtn.disabled = !els.promptInput.value.trim();
-        }
+        updateSlashMenuFromInput();
+        updateTokenDisplay();
+        syncComposerActionState();
       });
 
       els.promptInput.addEventListener('keydown', (e) => {
+        if (els.slashMenuPopup.classList.contains('open') && state.slashMenuItems.length > 0) {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            state.slashActiveIndex = (state.slashActiveIndex + 1) % state.slashMenuItems.length;
+            els.slashMenuPopup.querySelectorAll('.slash-menu-item').forEach((el, i) => {
+              el.classList.toggle('active', i === state.slashActiveIndex);
+            });
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            state.slashActiveIndex = (state.slashActiveIndex - 1 + state.slashMenuItems.length) % state.slashMenuItems.length;
+            els.slashMenuPopup.querySelectorAll('.slash-menu-item').forEach((el, i) => {
+              el.classList.toggle('active', i === state.slashActiveIndex);
+            });
+            return;
+          }
+          if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey)) {
+            e.preventDefault();
+            applySlashMenuSelection(state.slashActiveIndex);
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            hideSlashMenu();
+            return;
+          }
+        }
+
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           e.preventDefault();
           sendPrompt();
@@ -2915,8 +5151,8 @@
       });
 
       els.sendOrStopBtn.addEventListener('click', () => {
-        if (state.isStreaming) {
-          stopCurrentRun();
+        if (isActiveTabStreaming()) {
+          stopCurrentTabRun();
         } else {
           sendPrompt();
         }
@@ -2930,27 +5166,7 @@
 
       els.scrollBottomBtn.addEventListener('click', () => scrollToBottom(true));
 
-      // ===== Khởi tạo giao diện tức thì từ localStorage (mở trang < 1 giây) =====
-      els.cwdInput.value = state.cwd;
-      if (['plan', 'accept-edits', 'auto'].includes(state.mode)) {
-        els.modeSelect.value = state.mode;
-      }
-      if (['Default', 'low', 'medium', 'high', 'xhigh', 'max'].includes(state.effort)) {
-        els.effortSelect.value = state.effort;
-      }
-
-      restoreCachedModelsSync();
-      syncHeaderSummary();
-      renderQuickPrompts();
-      restoreSavedHistory();
-      setStreamingUi(false);
-
-      // Cập nhật ngầm danh sách model từ RAM cache của server mà không chặn hiển thị
-      loadModels(false);
-
-      // =========================================================================
-      // HỆ THỐNG CUSTOM BACKGROUND & UPLOAD UI (LƯU TRÊN SERVER)
-      // =========================================================================
+      // ===== HỆ THỐNG CUSTOM BACKGROUND & UPLOAD UI (GIỮ NGUYÊN 100%) =====
       const isSafeOrDefaultUrl = /[?&](safe|default)=1\b/.test(window.location.search);
 
       const BG_PRESET_CSS = {
@@ -2974,6 +5190,9 @@
         backdrop: document.getElementById('uiModalBackdrop'),
         closeBtn: document.getElementById('closeUiModalBtn'),
         tabs: document.getElementById('uiTabs'),
+        paneBg: document.getElementById('uiPane_bg'),
+        paneCode: document.getElementById('uiPane_code'),
+        paneTweak: document.getElementById('uiPane_tweak'),
         presetGrid: document.getElementById('bgPresetGrid'),
         triggerBgUploadBtn: document.getElementById('triggerBgUploadBtn'),
         bgFileInput: document.getElementById('bgFileInput'),
@@ -3030,7 +5249,7 @@
             await navigator.clipboard.writeText(text);
             return true;
           } catch {
-            // fallback bên dưới
+            // fallback
           }
         }
         const temp = document.createElement('textarea');
@@ -3049,13 +5268,6 @@
         return ok;
       }
 
-      function formatBytes(bytes) {
-        const n = Number(bytes) || 0;
-        if (n < 1024) return n + ' B';
-        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
-        return (n / (1024 * 1024)).toFixed(2) + ' MB';
-      }
-
       function darkenHex(hex, amount = 0.14) {
         if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return hex;
         const num = parseInt(hex.slice(1), 16);
@@ -3063,6 +5275,10 @@
         const g = Math.max(0, Math.round(((num >> 8) & 255) * (1 - amount)));
         const b = Math.max(0, Math.round((num & 255) * (1 - amount)));
         return '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('');
+      }
+
+      function sanitizeCssUrlClient(rawUrl) {
+        return String(rawUrl || '').replace(/["'()\\\r\n<>`\x00-\x1f]/g, '').trim();
       }
 
       function applyUiToDom() {
@@ -3099,10 +5315,14 @@
           uiEls.bgLayer.style.backgroundColor = bg.preset === 'amoled' ? '#000000' : '#090d16';
           hasBg = true;
         } else if ((bg.mode === 'image' || bg.mode === 'url') && bg.imageUrl) {
-          const safeUrl = String(bg.imageUrl).replace(/"/g, '%22');
-          uiEls.bgLayer.style.backgroundColor = '#090d16';
-          uiEls.bgLayer.style.backgroundImage = `url("${safeUrl}")`;
-          hasBg = true;
+          const safeUrl = sanitizeCssUrlClient(bg.imageUrl);
+          if (safeUrl) {
+            uiEls.bgLayer.style.backgroundColor = '#090d16';
+            uiEls.bgLayer.style.backgroundImage = `url("${safeUrl}")`;
+            hasBg = true;
+          } else {
+            uiEls.bgLayer.style.backgroundImage = 'none';
+          }
         } else {
           uiEls.bgLayer.style.backgroundImage = 'none';
           hasBg = false;
@@ -3112,9 +5332,7 @@
         if (!isSafeOrDefaultUrl) {
           const combinedCss = [uiState.activeSkinCss || '', uiState.inlineCss || ''].filter(Boolean).join('\n\n');
           uiEls.dynamicStyle.textContent = combinedCss;
-          if (uiEls.serverLink) {
-            uiEls.serverLink.disabled = true;
-          }
+          if (uiEls.serverLink) uiEls.serverLink.disabled = true;
         } else if (uiEls.serverLink) {
           uiEls.serverLink.disabled = true;
           uiEls.dynamicStyle.textContent = '';
@@ -3131,9 +5349,7 @@
         uiEls.presetGrid.querySelectorAll('.preset-card').forEach((card) => {
           const m = card.dataset.mode;
           const p = card.dataset.preset || '';
-          const active = m === 'none'
-            ? bg.mode === 'none'
-            : bg.mode === 'preset' && bg.preset === p;
+          const active = m === 'none' ? bg.mode === 'none' : bg.mode === 'preset' && bg.preset === p;
           card.classList.toggle('active', active);
         });
 
@@ -3175,9 +5391,12 @@
 
         list.forEach((item) => {
           const thumb = document.createElement('div');
+          const safeItemUrl = sanitizeCssUrlClient(item.url);
           const isActive = uiState.background.mode === 'image' && uiState.background.imageUrl === item.url;
           thumb.className = 'bg-thumb' + (isActive ? ' active' : '');
-          thumb.style.backgroundImage = `url("${item.url}")`;
+          if (safeItemUrl) {
+            thumb.style.backgroundImage = `url("${safeItemUrl}")`;
+          }
           thumb.title = `${item.name} (${formatBytes(item.size)})`;
 
           thumb.addEventListener('click', () => {
@@ -3364,7 +5583,7 @@
               uiState = { ...uiState, ...data };
             }
           } catch {
-            // ignore transient network error
+            // ignore
           }
         }, 280);
       }
@@ -3385,9 +5604,7 @@
 
           if (skinId && (skinTypeHint === 'html' || data.activeSkinType === 'html')) {
             showToast('Đang chuyển sang giao diện HTML mới...');
-            setTimeout(() => {
-              window.location.href = '/';
-            }, 250);
+            setTimeout(() => { window.location.href = '/'; }, 250);
             return;
           }
 
@@ -3420,9 +5637,7 @@
 
           if (saved && saved.type === 'html') {
             showToast(`Đã lưu ${saved.name}! Đang mở giao diện mới...`);
-            setTimeout(() => {
-              window.location.href = '/';
-            }, 350);
+            setTimeout(() => { window.location.href = '/'; }, 350);
             return;
           }
 
@@ -3440,6 +5655,9 @@
           if (!res.ok) return;
           const data = await res.json();
           uiState = { ...uiState, ...data };
+          if (data.serverBootId) {
+            state.serverBootId = data.serverBootId;
+          }
           applyUiToDom();
           syncUiControlsFromState();
         } catch {
@@ -3452,11 +5670,11 @@
         uiEls.backdrop.setAttribute('aria-hidden', String(!open));
         if (open) {
           toggleSettings(false);
+          els.tokenPopover.classList.remove('open');
           syncUiControlsFromState();
         }
       }
 
-      // Gắn sự kiện mở / đóng Modal UI
       uiEls.openTopBtn.addEventListener('click', () => setUiModalOpen(true));
       uiEls.openSettingsBtn.addEventListener('click', () => setUiModalOpen(true));
       uiEls.closeBtn.addEventListener('click', () => setUiModalOpen(false));
@@ -3473,19 +5691,16 @@
         window.location.href = '/';
       });
 
-      // Chuyển tab trong Modal
       uiEls.tabs.addEventListener('click', (e) => {
         const btn = e.target.closest('.ui-tab-btn');
         if (!btn) return;
         const tab = btn.dataset.tab;
         uiEls.tabs.querySelectorAll('.ui-tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
-        ['bg', 'code', 'tweak'].forEach((k) => {
-          const pane = document.getElementById('uiPane_' + k);
-          if (pane) pane.classList.toggle('active', k === tab);
-        });
+        uiEls.paneBg.classList.toggle('active', tab === 'bg');
+        uiEls.paneCode.classList.toggle('active', tab === 'code');
+        uiEls.paneTweak.classList.toggle('active', tab === 'tweak');
       });
 
-      // Chọn nền có sẵn
       uiEls.presetGrid.addEventListener('click', (e) => {
         const card = e.target.closest('.preset-card');
         if (!card) return;
@@ -3501,7 +5716,6 @@
         scheduleSaveUiConfig();
       });
 
-      // Upload ảnh nền lên server
       uiEls.triggerBgUploadBtn.addEventListener('click', () => uiEls.bgFileInput.click());
       uiEls.bgFileInput.addEventListener('change', async () => {
         const file = uiEls.bgFileInput.files && uiEls.bgFileInput.files[0];
@@ -3531,11 +5745,10 @@
         }
       });
 
-      // Dùng link ảnh URL
       uiEls.applyBgUrlBtn.addEventListener('click', () => {
-        const url = uiEls.bgUrlInput.value.trim();
-        if (!url) {
-          showToast('Hãy dán đường dẫn ảnh (https://...)');
+        const url = sanitizeCssUrlClient(uiEls.bgUrlInput.value);
+        if (!url || !/^https?:\/\//i.test(url)) {
+          showToast('Hãy dán đường dẫn ảnh hợp lệ (https://...)');
           return;
         }
         uiState.background.mode = 'url';
@@ -3546,7 +5759,6 @@
         showToast('Đã áp dụng ảnh nền từ URL');
       });
 
-      // Sliders độ tối, độ đặc, độ mờ kính
       uiEls.bgDimSlider.addEventListener('input', () => {
         uiState.background.dim = Number(uiEls.bgDimSlider.value);
         uiEls.bgDimVal.textContent = `${uiState.background.dim}%`;
@@ -3568,7 +5780,6 @@
         scheduleSaveUiConfig();
       });
 
-      // Upload file code UI (.css, .html, .json)
       uiEls.skinUploadZone.addEventListener('click', () => uiEls.skinFileInput.click());
       uiEls.skinFileInput.addEventListener('change', async () => {
         const file = uiEls.skinFileInput.files && uiEls.skinFileInput.files[0];
@@ -3602,7 +5813,7 @@
         showToast('Đã tạo khung soạn mới');
       });
 
-      // Hai nút Copy Prompt mẫu chuẩn cho AI
+      // Cập nhật nội dung 2 nút Copy Prompt mẫu (.CSS & .HTML) khớp bộ API nâng cấp mới
       const AI_CSS_PROMPT = `Hãy viết cho tôi 1 file giao diện .css hoàn chỉnh cho ứng dụng web mobile "Pocket AGY".
 Chỉ xuất ra nội dung CSS hợp lệ để tôi lưu thành file .css và upload lên ứng dụng.
 
@@ -3613,11 +5824,14 @@ Các biến :root và class có sẵn của Pocket AGY để bạn tùy biến:
   --accent, --accent-hover, --danger, --success, --warning,
   --radius-lg, --radius-md, --radius-sm
 - Cấu trúc class chính:
-  body, .app-shell (khung chính), .top-bar (thanh đầu trang), .brand-title, .session-pill,
-  .chat-viewport (vùng cuộn tin nhắn), .msg-item.user, .user-bubble (bong bóng chat người dùng),
-  .msg-item.assistant, .assistant-card (khung phản hồi AI), details.agent-logs (nhật ký công cụ),
-  .md-body, .code-block-wrap, .live-status-bar (thanh đếm giây trạng thái),
-  .bottom-dock (thanh nhập dưới đáy), .quick-bar, .quick-pill, .prompt-input,
+  body, .app-shell (khung chính), .top-bar (thanh đầu trang), .top-bar-header,
+  .brand-title, .session-pill, .token-badge-btn (.warn, .danger), .token-popover,
+  .tab-bar-strip, .open-tabs-scroll, .tab-pill (.active), .tab-run-spinner,
+  .chat-viewport (vùng cuộn tin nhắn), .msg-item.user, .user-bubble, .user-attachments-list,
+  .msg-item.assistant, .assistant-card, .subagent-card-badge (nhãn 🤖 @handle),
+  details.agent-logs (nhật ký công cụ), .md-body, .code-block-wrap, .live-status-bar,
+  .bottom-dock (thanh nhập dưới đáy), .slash-menu-popup, .quick-bar, .subagent-quick-pill,
+  .quick-pill, .pending-attachments-bar, .attachment-chip, .attach-btn, .prompt-input,
   .action-btn.send, .action-btn.stop
 
 Yêu cầu thiết kế:
@@ -3625,26 +5839,32 @@ Yêu cầu thiết kế:
 - Phong cách tôi muốn: [MÔ TẢ PHONG CÁCH CỦA BẠN Ở ĐÂY, ví dụ: Cyberpunk kính mờ neon tím xanh / Anime tối giản / Terminal Hacker xanh lá...]`;
 
       const AI_HTML_PROMPT = `Hãy viết cho tôi 1 file .html độc lập duy nhất (gồm cả HTML, CSS, JS nội tuyến) làm giao diện mobile hoàn chỉnh cho ứng dụng "Pocket AGY".
-Bạn được tự do sáng tạo 100% bố cục và thiết kế mới, miễn là kết nối đúng các API sẵn có sau trên cùng domain:
+Bạn được tự do sáng tạo 100% bố cục và thiết kế mới, miễn là kết nối đúng bộ API sẵn có trên cùng domain:
 
-1. Thư viện Markdown có sẵn cục bộ: <script src="/marked.min.js"><\/script>
-2. GET /api/models(?refresh=1) -> trả về { models: [{ id: "Auto", label: "..." }, ...] }
-3. POST /api/chat -> gửi JSON { prompt, cwd, model, mode, effort, sessionId }
-   - mode hợp lệ: "plan" | "accept-edits" | "auto"
-   - effort hợp lệ: "Default" | "low" | "medium" | "high" | "xhigh" | "max"
-   - Phản hồi là luồng text/event-stream (SSE), mỗi khung cách nhau bởi "\\n\\n", dòng bắt đầu bằng "data: <JSON>":
-     + { type: "status", phase: "init"|"thinking", reusedWorker: boolean, sessionId: "..." }
-     + { type: "agy", data: <sự kiện từ agy CLI> }:
-       * data.conversation_id -> lưu lại làm sessionId cho lượt tiếp theo
-       * data.event === "step_update" với data.step_update:
-         - step_type === "agent_response" -> nối chuỗi data.step_update.text_delta để stream câu trả lời Markdown
-         - step_type === "tool" -> hiển thị công cụ đang chạy (tool_name, state: ACTIVE/DONE/ERROR)
-         - thought_delta / thinking_delta -> suy luận nội bộ
-       * data.event === "result" -> kết quả cuối (data.result.response, data.result.error)
-     + { type: "done", stoppedByUser: boolean, code: 0 }
-4. POST /api/stop -> dừng lượt đang chạy
-5. POST /api/reset -> xóa worker nền khi tạo phiên mới
-6. Có một nút nhỏ gọi POST /api/ui/activate với body {"skinId":""} rồi chuyển về "/" nếu người dùng muốn quay lại giao diện gốc (hoặc mở "/?default=1").
+1. Thư viện Markdown cục bộ: <script src="/marked.min.js"><\/script>
+2. Quản lý Đa Tab & Kho lưu trữ:
+   - GET /api/tabs?includeActive=1 -> { activeTabId, tabs: [{ id, title, sessionId, cwd, model, mode, effort, pinned, archived, contextTokens, tokenBreakdown, updatedAt }], runningTabIds, activeDetail: { tab, messages } }
+   - GET /api/tabs?id=<tabId>&activate=1 -> { tab, messages, runningTabIds, activeTurn }
+   - POST /api/tabs -> tạo Tab mới { cwd, model, mode, effort }
+   - PATCH /api/tabs -> cập nhật { id, title, manualRename, pinned, archived, cwd, model, mode, effort }
+   - DELETE /api/tabs?id=<tabId> -> xóa vĩnh viễn Tab
+3. Models & Subagents:
+   - GET /api/models(?refresh=1) -> { models: [{ id, label, maxContextTokens, custom }], customModels }
+   - POST /api/models/custom ({ id, label, maxContextTokens }) & DELETE /api/models/custom?id=...
+   - GET /api/subagents -> { subagents: [{ id, handle, name, model, mode, effort, systemPrompt, includeTabContext }] }
+   - POST /api/subagents & DELETE /api/subagents?id=...
+4. Upload File Đính kèm (stream tới 50MB/file):
+   - POST /api/attachments (body là binary File, header X-Filename: encodeURIComponent(file.name)) -> { attachment: { id, name, size, mime, isImage, previewUrl } }
+   - DELETE /api/attachments?id=... | GET /api/attachments/stats | POST /api/attachments/cleanup
+5. Chat SSE Đa luồng & Công thức Context Window Token:
+   - POST /api/chat -> gửi JSON { tabId, prompt, cwd, model, mode, effort, sessionId, attachments: [{ id }], subagentHandle }
+   - Phản hồi text/event-stream (SSE), mỗi khung "data: <JSON>\\n\\n" đều gắn { turnId, tabId, seq }:
+     + type === "status" | "agy" | "stderr" | "error" | "done"
+     + Khi nhận data.event === "step_update" có u = data.step_update.usage:
+       GHI ĐÈ (không cộng dồn) contextTokens = (u.cache_read_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0) + (u.output_tokens || 0)
+   - Nối lại chạy ngầm: GET /api/turn/status?tabId=<tabId> và GET /api/turn/stream?turnId=<turnId>&since=<lastSeq>
+   - POST /api/stop ({ tabId, turnId }) | POST /api/reset ({ tabId }) | POST /api/server/restart
+6. Luôn có 1 nút nhỏ gọi POST /api/ui/activate với body {"skinId":""} rồi chuyển về "/" để quay lại giao diện gốc (hoặc mở "/?default=1").
 
 Phong cách giao diện tôi muốn: [MÔ TẢ Ý TƯỞNG GIAO DIỆN MỚI CỦA BẠN Ở ĐÂY]`;
 
@@ -3658,7 +5878,6 @@ Phong cách giao diện tôi muốn: [MÔ TẢ Ý TƯỞNG GIAO DIỆN MỚI C�
         showToast(ok ? 'Đã chép Prompt tạo Full UI .HTML!' : 'Không thể chép tự động');
       });
 
-      // Tinh chỉnh Màu & Chữ
       uiEls.accentSwatches.addEventListener('click', (e) => {
         const dot = e.target.closest('.swatch-dot');
         if (!dot) return;
@@ -3734,7 +5953,16 @@ Phong cách giao diện tôi muốn: [MÔ TẢ Ý TƯỞNG GIAO DIỆN MỚI C�
         }
       });
 
+      // ===== KHỞI TẠO NHANH TỨC THÌ =====
+      restoreCachedModelsSync();
+      syncHeaderSummary();
+      renderQuickPrompts();
+
       loadUiStateFromServer();
+      loadModels(false);
+      loadSubagentsFromServer();
+      bootstrapTabsFromServer();
+      refreshAttachmentsStats();
     })();
   </script>
 </body>

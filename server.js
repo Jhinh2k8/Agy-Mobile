@@ -3,28 +3,41 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { StringDecoder } = require('node:string_decoder');
+
+const {
+  VALID_MODES,
+  VALID_EFFORTS,
+  isSafeId,
+  flushAllWrites,
+  extractContextUsageFromStep,
+} = require('./lib/storage');
+const { createTabsStore } = require('./lib/tabs-store');
+const { createSubagentsStore, validateModelId } = require('./lib/subagents-store');
+const { createAttachmentsStore, DEFAULT_MAX_ATTACHMENT_BYTES } = require('./lib/attachments');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const PUBLIC_INDEX = path.join(PUBLIC_DIR, 'index.html');
 const PUBLIC_MARKED = path.join(PUBLIC_DIR, 'marked.min.js');
-const DATA_DIR = process.env.POCKET_AGY_DATA_DIR || path.join(__dirname, 'data');
+const DATA_DIR = path.resolve(process.env.POCKET_AGY_DATA_DIR || path.join(__dirname, 'data'));
 const BG_DIR = path.join(DATA_DIR, 'backgrounds');
 const SKINS_DIR = path.join(DATA_DIR, 'skins');
 const UI_STATE_FILE = path.join(DATA_DIR, 'ui-state.json');
 const AGY_BIN_PATH = '/root/.local/bin/agy';
 const LOCAL_BIN_DIR = '/root/.local/bin';
 
+const SERVER_BOOT_ID = crypto.randomBytes(6).toString('hex');
+
 // Biểu thức lọc mã màu ANSI và ký tự điều khiển terminal từ CLI
 const ANSI_REGEX = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
 
-const VALID_MODES = new Set(['plan', 'accept-edits', 'auto']);
-const VALID_EFFORTS = new Set(['Default', 'low', 'medium', 'high', 'xhigh', 'max']);
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5MB cho JSON & code UI
 const MAX_BG_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB cho ảnh/GIF hình nền
+const MAX_ATTACHMENT_BYTES = Number(process.env.POCKET_AGY_MAX_ATTACHMENT_BYTES) || DEFAULT_MAX_ATTACHMENT_BYTES; // 50MB/file
 
 const BG_MIME_TO_EXT = {
   'image/jpeg': '.jpg',
@@ -43,23 +56,49 @@ const EXT_TO_BG_MIME = {
   '.gif': 'image/gif',
   '.avif': 'image/avif',
 };
+
+const PUBLIC_ASSET_MIMES = {
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+};
+
 const MAX_INLINE_PROMPT_BYTES = 100 * 1024; // 100KB (dưới ngưỡng MAX_ARG_STRLEN 128KB của Linux)
 const WORKER_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // Tự giải phóng worker nhàn rỗi sau 30 phút
+const SSE_HEARTBEAT_MS = 10 * 1000; // Nhịp ping giữ kết nối & phát hiện socket đóng băng sớm
+const MAX_TURN_BUFFER_BYTES = 16 * 1024 * 1024; // Đệm tối đa 16MB sự kiện SSE cho mỗi lượt chạy ngầm
+const MAX_CONCURRENT_TURNS = 2; // Bảo vệ RAM cho Termux: tối đa 2 tiến trình đồng thời
+const MAX_ARCHIVED_TURNS_IN_RAM = 24;
 
 // Cache RAM cho danh sách models và thư viện marked.min.js cục bộ
 let modelsCache = null;
 let modelsInFlight = null;
 let markedJsCache = null;
 
-// Quản lý tiến trình persistent worker và tiến trình fallback (-p)
+// Khởi tạo các kho dữ liệu bền vững trên đĩa
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const tabsStore = createTabsStore({ dataDir: DATA_DIR, defaultCwd: __dirname });
+const subagentsStore = createSubagentsStore({ dataDir: DATA_DIR });
+const attachmentsStore = createAttachmentsStore({
+  dataDir: DATA_DIR,
+  maxFileBytes: MAX_ATTACHMENT_BYTES,
+  sendJson,
+});
+
+// Quản lý tối đa 1 persistent warm worker nhàn rỗi + đa luồng theo Tab (turnsByTabId)
 let persistentWorker = null;
-let activeFallbackJob = null;
-let chatSetupInProgress = false;
+const activeOneShotJobs = new Map(); // turnId -> job
+const turnsByTabId = new Map(); // tabId -> turnRecord mới nhất của tab đó
+const turnsById = new Map(); // turnId -> turnRecord (giữ lịch sử ngắn để nối lại SSE)
+const pendingChatSetups = new Set(); // tabId đang trong pha khởi tạo bất đồng bộ
+let latestTurn = null;
 
 /**
- * Xác định đường dẫn thực thi của agy (ưu tiên /root/.local/bin/agy, fallback về agy)
+ * Xác định đường dẫn thực thi của agy (hỗ trợ POCKET_AGY_BIN khi chạy E2E test cô lập)
  */
 function resolveAgyBin() {
+  if (process.env.POCKET_AGY_BIN && process.env.POCKET_AGY_BIN.trim()) {
+    return process.env.POCKET_AGY_BIN.trim();
+  }
   try {
     fs.accessSync(AGY_BIN_PATH, fs.constants.X_OK);
     return AGY_BIN_PATH;
@@ -100,7 +139,7 @@ function sendJson(res, statusCode, payload) {
 }
 
 /**
- * Đọc JSON body từ request POST
+ * Đọc JSON body từ request POST/PATCH (chấp nhận cả body rỗng -> {})
  */
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -119,7 +158,7 @@ function readJsonBody(req) {
 
     req.on('end', () => {
       try {
-        const raw = Buffer.concat(chunks).toString('utf8');
+        const raw = Buffer.concat(chunks).toString('utf8').trim();
         resolve(raw ? JSON.parse(raw) : {});
       } catch {
         reject(Object.assign(new Error('JSON đầu vào không hợp lệ.'), { statusCode: 400 }));
@@ -130,20 +169,479 @@ function readJsonBody(req) {
   });
 }
 
-/**
- * Kiểm tra xem có lượt chat nào đang chạy hay không
- */
-function isTurnBusy() {
-  return Boolean(
-    chatSetupInProgress ||
-    activeFallbackJob ||
-    (persistentWorker && persistentWorker.currentTurn)
-  );
+function getRunningTabIds() {
+  const ids = [];
+  for (const [tabId, t] of turnsByTabId.entries()) {
+    if (t && !t.completed) {
+      ids.push(tabId);
+    }
+  }
+  return ids;
+}
+
+function getActiveTurnCount() {
+  let count = pendingChatSetups.size;
+  for (const t of turnsByTabId.values()) {
+    if (t && !t.completed) count += 1;
+  }
+  return count;
+}
+
+function pruneFinishedTurnsInRam() {
+  if (turnsById.size <= MAX_ARCHIVED_TURNS_IN_RAM) return;
+  const activeTurnIds = new Set();
+  for (const t of turnsByTabId.values()) {
+    if (t) activeTurnIds.add(t.turnId);
+  }
+  if (latestTurn) activeTurnIds.add(latestTurn.turnId);
+
+  for (const [tid, rec] of turnsById.entries()) {
+    if (turnsById.size <= MAX_ARCHIVED_TURNS_IN_RAM) break;
+    if (rec.completed && !activeTurnIds.has(tid)) {
+      turnsById.delete(tid);
+    }
+  }
 }
 
 /**
- * Chấm dứt tiến trình con bằng SIGTERM và ép SIGKILL sau 2 giây nếu chưa thoát
+ * Mở header SSE độ trễ thấp (tắt Nagle TCP_NODELAY)
  */
+function initSseStream(req, res) {
+  if (req.socket && typeof req.socket.setNoDelay === 'function') {
+    req.socket.setNoDelay(true);
+  }
+  if (res.socket && typeof res.socket.setNoDelay === 'function') {
+    res.socket.setNoDelay(true);
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    'Connection': 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.flushHeaders();
+  res.write(': stream-open\n\n');
+}
+
+function removeTurnSubscriber(turnRecord, sub) {
+  if (!sub) return;
+  if (sub.heartbeat) {
+    clearInterval(sub.heartbeat);
+    sub.heartbeat = null;
+  }
+  if (turnRecord && turnRecord.subscribers) {
+    turnRecord.subscribers.delete(sub);
+  }
+}
+
+function extractSessionIdFromPayload(payload) {
+  if (!payload || typeof payload !== 'object') return '';
+  if (typeof payload.sessionId === 'string' && payload.sessionId.trim()) {
+    return payload.sessionId.trim();
+  }
+  if (payload.type === 'agy' && payload.data && typeof payload.data === 'object') {
+    const d = payload.data;
+    const cid =
+      d.conversation_id ||
+      (d.step_update && d.step_update.conversation_id) ||
+      (d.result && d.result.conversation_id);
+    if (typeof cid === 'string' && cid.trim()) {
+      return cid.trim();
+    }
+  }
+  return '';
+}
+
+function summarizeToolParamsServer(params) {
+  if (!params || typeof params !== 'object') return '';
+  const priorityKeys = ['CommandLine', 'Path', 'DirectoryPath', 'TargetFile', 'Pattern', 'Query', 'query', 'Url'];
+  for (const k of priorityKeys) {
+    if (typeof params[k] === 'string' && params[k].trim()) {
+      const val = params[k].trim();
+      return val.length > 90 ? `${val.slice(0, 87)}...` : val;
+    }
+  }
+  try {
+    const compact = JSON.stringify(params);
+    if (compact === '{}') return '';
+    return compact.length > 90 ? `${compact.slice(0, 87)}...` : compact;
+  } catch {
+    return '';
+  }
+}
+
+function upsertServerLog(acc, key, text, statusClass = 'done') {
+  const normKey = key != null ? String(key) : `auto_${acc.logsOrder.length}_${Date.now()}`;
+  if (!acc.logsMap.has(normKey)) {
+    acc.logsOrder.push(normKey);
+  }
+  acc.logsMap.set(normKey, { text, statusClass });
+}
+
+/**
+ * Tích lũy câu trả lời, nhật ký công cụ và contextTokens ngay trên Server
+ * để khi lượt chạy kết thúc (`done`), Server tự động lưu vào data/tabs/<tabId>.json kể cả khi trình duyệt đã tắt.
+ */
+function accumulateTurnStateOnServer(turnRecord, payload) {
+  const acc = turnRecord.acc;
+  if (!acc || !payload) return;
+
+  if (payload.type === 'status') {
+    if (payload.reusedWorker) {
+      acc.reusedWorker = true;
+      upsertServerLog(acc, 'warm_worker', '⚡ Tái sử dụng tiến trình agy nền (bỏ qua khởi động lạnh)', 'done');
+    }
+    return;
+  }
+
+  if (payload.type === 'stderr' && payload.text) {
+    upsertServerLog(acc, `stderr_${turnRecord.nextSeq}`, `⚠️ ${payload.text}`, 'error');
+    return;
+  }
+
+  if (payload.type === 'raw' && payload.text) {
+    upsertServerLog(acc, `raw_${turnRecord.nextSeq}`, payload.text, 'done');
+    return;
+  }
+
+  if (payload.type === 'error' && payload.error) {
+    acc.noticeMessage = payload.error;
+    upsertServerLog(acc, `proc_err_${turnRecord.nextSeq}`, `❌ ${payload.error}`, 'error');
+    return;
+  }
+
+  if (payload.type === 'agy' && payload.data && typeof payload.data === 'object') {
+    const evt = payload.data;
+
+    if (evt.event === 'init') {
+      const initInfo = evt.init || {};
+      const usedModel = initInfo.model || turnRecord.model;
+      const permMode = initInfo.permission_mode || turnRecord.mode;
+      const sidBadge = !turnRecord.isSubagent && evt.conversation_id ? `#${String(evt.conversation_id).slice(0, 8)} ` : '';
+      upsertServerLog(
+        acc,
+        'init',
+        `Khởi tạo phiên ${sidBadge}· model: ${usedModel} · mode: ${permMode}`,
+        'done'
+      );
+      return;
+    }
+
+    if (evt.event === 'step_update' && evt.step_update) {
+      const su = evt.step_update;
+      const idx = su.step_index;
+      const stepType = su.step_type || '';
+      const stepState = su.state || '';
+
+      // Cập nhật GHI ĐÈ contextTokens từ bước model mới nhất có dữ liệu usage (KHÔNG cộng dồn!)
+      const usageSnap = extractContextUsageFromStep(su.usage);
+      if (usageSnap) {
+        acc.contextTokens = usageSnap.contextTokens;
+        acc.tokenBreakdown = usageSnap;
+        acc.sawStepUsage = true;
+
+        if (!turnRecord.isSubagent) {
+          tabsStore
+            .updateTabMeta(turnRecord.tabId, {
+              contextTokens: usageSnap.contextTokens,
+              tokenBreakdown: usageSnap,
+            })
+            .catch(() => {});
+        }
+      }
+
+      if (stepType === 'user_input' || stepType === 'system_message') {
+        return;
+      }
+
+      const thoughtDelta = su.thought_delta || su.thinking_delta || '';
+      const fullThought = !thoughtDelta && typeof su.thought === 'string' ? su.thought : '';
+      if (thoughtDelta || fullThought) {
+        const stepKey = `thought_${idx ?? 0}`;
+        const prev = acc.thoughtByStep.get(stepKey) || '';
+        const merged = thoughtDelta ? prev + thoughtDelta : fullThought;
+        acc.thoughtByStep.set(stepKey, merged);
+        upsertServerLog(acc, stepKey, `🧠 ${merged}`, stepState === 'DONE' ? 'done' : 'active');
+      }
+
+      if (stepType === 'thinking' || stepType === 'thought') {
+        const icon = stepState === 'DONE' ? '🧠' : '⏳';
+        if (!acc.thoughtByStep.has(`thought_${idx ?? 0}`)) {
+          upsertServerLog(
+            acc,
+            `step_${idx}`,
+            `${icon} ${stepState === 'DONE' ? 'Đã suy nghĩ xong' : 'Đang suy nghĩ...'}`,
+            stepState === 'DONE' ? 'done' : 'active'
+          );
+        }
+        return;
+      }
+
+      if (stepType === 'agent_response') {
+        if (typeof su.text_delta === 'string' && su.text_delta.length > 0) {
+          if (
+            acc.lastResponseStepIndex !== null &&
+            idx !== undefined &&
+            idx !== acc.lastResponseStepIndex &&
+            acc.fullMarkdown.length > 0 &&
+            !acc.fullMarkdown.endsWith('\n\n')
+          ) {
+            acc.fullMarkdown += acc.fullMarkdown.endsWith('\n') ? '\n' : '\n\n';
+          }
+          if (idx !== undefined) acc.lastResponseStepIndex = idx;
+          acc.fullMarkdown += su.text_delta;
+        }
+
+        if (su.usage && typeof su.usage.thinking_tokens === 'number' && su.usage.thinking_tokens > 0) {
+          acc.thinkingTokensTotal += su.usage.thinking_tokens;
+          const dur = typeof su.duration_seconds === 'number' ? ` (${su.duration_seconds.toFixed(1)}s)` : '';
+          upsertServerLog(
+            acc,
+            `thinking_usage_${idx}`,
+            `🧠 Suy luận nội bộ: ${su.usage.thinking_tokens} tokens${dur}`,
+            'done'
+          );
+        }
+        return;
+      }
+
+      if (stepType === 'tool') {
+        const toolName = su.tool_name || (su.tool_info && su.tool_info.name) || 'tool';
+        const paramsSummary = summarizeToolParamsServer(su.tool_info && su.tool_info.parameters);
+        const dur = typeof su.duration_seconds === 'number' ? ` (${su.duration_seconds.toFixed(2)}s)` : '';
+        const key = `tool_${idx ?? toolName}`;
+
+        if (stepState === 'ACTIVE') {
+          acc.toolCount += 1;
+          upsertServerLog(acc, key, `⏳ [${toolName}] ${paramsSummary}`, 'active');
+        } else if (stepState === 'ERROR') {
+          const errMsg =
+            su.tool_info && su.tool_info.error && su.tool_info.error.message
+              ? `\n   ↳ ${su.tool_info.error.message}`
+              : '';
+          upsertServerLog(acc, key, `❌ [${toolName}] ${paramsSummary}${dur}${errMsg}`, 'error');
+        } else {
+          upsertServerLog(acc, key, `✅ [${toolName}] ${paramsSummary}${dur}`, 'done');
+        }
+        return;
+      }
+
+      if (stepType) {
+        upsertServerLog(
+          acc,
+          `other_${idx ?? Date.now()}`,
+          `• ${stepType} (${stepState})`,
+          stepState === 'ERROR' ? 'error' : 'done'
+        );
+      }
+      return;
+    }
+
+    if (evt.event === 'result' && evt.result) {
+      const r = evt.result;
+      if (!acc.fullMarkdown && typeof r.response === 'string' && r.response.trim()) {
+        acc.fullMarkdown = r.response;
+      }
+
+      if (r.status === 'ERROR' && r.error) {
+        if (r.finished_reason === 'interrupted' || (turnRecord.stoppedByUser && /context canceled/i.test(r.error))) {
+          turnRecord.stoppedByUser = true;
+        } else {
+          acc.noticeMessage = r.error;
+        }
+      } else if (Array.isArray(r.denied_actions) && r.denied_actions.length > 0 && !acc.fullMarkdown.trim()) {
+        const names = r.denied_actions.map((d) => d.display_name || d.action).join(', ');
+        acc.noticeMessage = `Công cụ (${names}) cần quyền thực thi trong chế độ headless nên đã bị từ chối. Hãy thử đổi Mode sang "auto" hoặc cấu hình quyền trong settings.json.`;
+      }
+
+      if (!acc.sawStepUsage && r.usage) {
+        const fallbackUsage = extractContextUsageFromStep(r.usage);
+        if (fallbackUsage) {
+          acc.contextTokens = fallbackUsage.contextTokens;
+          acc.tokenBreakdown = fallbackUsage;
+          acc.sawStepUsage = true;
+        }
+      }
+    }
+    return;
+  }
+
+  if (payload.type === 'done') {
+    if (payload.reusedWorker) acc.reusedWorker = true;
+    if (payload.stoppedByUser) {
+      upsertServerLog(acc, 'stopped', '⏹ Đã dừng tiến trình theo yêu cầu người dùng.', 'error');
+    } else if (payload.code !== 0 && payload.code !== null && !acc.fullMarkdown.trim() && !acc.noticeMessage) {
+      acc.noticeMessage = `Tiến trình agy kết thúc với mã thoát ${payload.code}. Mở nhật ký bên trên để xem chi tiết.`;
+    }
+  }
+}
+
+function persistCompletedTurnToTab(turnRecord) {
+  if (!turnRecord || turnRecord.skipSaveOnReset) return Promise.resolve();
+  const acc = turnRecord.acc;
+  const elapsedSec = Math.max(0, ((turnRecord.finishedAt || Date.now()) - turnRecord.startedAt) / 1000);
+
+  const metaParts = [];
+  if (turnRecord.subagentMeta) {
+    metaParts.push(`@${turnRecord.subagentMeta.handle}`);
+  }
+  if (elapsedSec > 0) {
+    metaParts.push(`${elapsedSec.toFixed(1)}s`);
+  }
+  if (acc.contextTokens > 0) {
+    metaParts.push(`${acc.contextTokens.toLocaleString('vi-VN')} ctx tokens`);
+  }
+  if (acc.reusedWorker) {
+    metaParts.push('⚡ Warm');
+  }
+  if (turnRecord.stoppedByUser) {
+    metaParts.push('Đã dừng');
+  }
+
+  const logsArray = acc.logsOrder
+    .map((k) => acc.logsMap.get(k))
+    .filter(Boolean);
+
+  const assistantMsg = {
+    id: turnRecord.assistantMessageId,
+    turnId: turnRecord.turnId,
+    role: 'assistant',
+    text: acc.fullMarkdown,
+    logs: logsArray,
+    notice: acc.noticeMessage,
+    meta: metaParts.join(' · '),
+    subagent: turnRecord.subagentMeta || null,
+    createdAt: Date.now(),
+  };
+
+  const metaPatch = !turnRecord.isSubagent
+    ? {
+        sessionId: turnRecord.sessionId || undefined,
+        ...(acc.sawStepUsage && acc.tokenBreakdown
+          ? {
+              contextTokens: acc.contextTokens,
+              tokenBreakdown: acc.tokenBreakdown,
+            }
+          : {}),
+      }
+    : null;
+
+  return tabsStore.appendMessage(turnRecord.tabId, assistantMsg, metaPatch).catch((err) => {
+    console.warn(`[Pocket AGY] Lỗi lưu lịch sử Tab ${turnRecord.tabId}: ${err.message}`);
+  });
+}
+
+/**
+ * Ghi nhận sự kiện vào bộ đệm của lượt chạy, gắn tabId + turnId + seq và phát tới các kết nối đang mở
+ */
+function emitTurnEvent(turnRecord, payload) {
+  if (!turnRecord || turnRecord.completed) return;
+
+  // Chỉ cập nhật sessionId của Tab chính khi KHÔNG phải tiến trình one-shot của Subagent
+  if (!turnRecord.isSubagent) {
+    const detectedSid = extractSessionIdFromPayload(payload);
+    if (detectedSid) {
+      turnRecord.sessionId = detectedSid;
+    }
+  }
+
+  accumulateTurnStateOnServer(turnRecord, payload);
+
+  const seq = turnRecord.nextSeq++;
+  const wire = {
+    ...payload,
+    turnId: turnRecord.turnId,
+    tabId: turnRecord.tabId,
+    seq,
+  };
+
+  if (payload.type === 'done') {
+    wire.contextTokens = turnRecord.acc.contextTokens;
+    wire.tokenBreakdown = turnRecord.acc.tokenBreakdown;
+    wire.sessionId = turnRecord.isSubagent ? '' : turnRecord.sessionId;
+    wire.subagent = turnRecord.subagentMeta || null;
+  }
+
+  const serialized = `data: ${JSON.stringify(wire)}\n\n`;
+  const byteLen = Buffer.byteLength(serialized, 'utf8');
+
+  const isCriticalEvent =
+    payload.type === 'status' ||
+    payload.type === 'error' ||
+    payload.type === 'done' ||
+    (payload.type === 'agy' && payload.data && (payload.data.event === 'init' || payload.data.event === 'result'));
+
+  if (isCriticalEvent || turnRecord.bufferedBytes + byteLen <= MAX_TURN_BUFFER_BYTES) {
+    turnRecord.events.push({ seq, serialized });
+    turnRecord.bufferedBytes += byteLen;
+  }
+
+  for (const sub of Array.from(turnRecord.subscribers)) {
+    if (!sub.res.writableEnded && !sub.res.destroyed) {
+      sub.res.write(serialized);
+    } else {
+      removeTurnSubscriber(turnRecord, sub);
+    }
+  }
+
+  if (payload.type === 'done') {
+    turnRecord.completed = true;
+    turnRecord.finishedAt = Date.now();
+    turnRecord.stoppedByUser = Boolean(payload.stoppedByUser);
+    turnRecord.cancelExecution = null;
+    turnRecord.persistencePromise = persistCompletedTurnToTab(turnRecord);
+    pruneFinishedTurnsInRam();
+
+    for (const sub of Array.from(turnRecord.subscribers)) {
+      removeTurnSubscriber(turnRecord, sub);
+      if (!sub.res.writableEnded && !sub.res.destroyed) {
+        sub.res.end();
+      }
+    }
+  }
+}
+
+/**
+ * Đăng ký kết nối trình duyệt vào lượt chạy: phát lại các sự kiện bị lỡ (seq > sinceSeq) rồi stream tiếp
+ */
+function subscribeToTurn(turnRecord, req, res, sinceSeq = 0) {
+  initSseStream(req, res);
+
+  for (const ev of turnRecord.events) {
+    if (ev.seq > sinceSeq && !res.writableEnded && !res.destroyed) {
+      res.write(ev.serialized);
+    }
+  }
+
+  if (turnRecord.completed) {
+    if (!res.writableEnded && !res.destroyed) {
+      res.end();
+    }
+    return;
+  }
+
+  const sub = {
+    res,
+    heartbeat: null,
+  };
+
+  sub.heartbeat = setInterval(() => {
+    if (!res.writableEnded && !res.destroyed) {
+      res.write(': ping\n\n');
+    } else {
+      removeTurnSubscriber(turnRecord, sub);
+    }
+  }, SSE_HEARTBEAT_MS);
+  sub.heartbeat.unref();
+
+  turnRecord.subscribers.add(sub);
+
+  res.on('close', () => {
+    removeTurnSubscriber(turnRecord, sub);
+  });
+}
+
 function terminateChildProcess(child, existingKillTimer = null) {
   if (!child) return null;
   let killTimer = existingKillTimer;
@@ -181,7 +679,7 @@ function terminateChildProcess(child, existingKillTimer = null) {
 }
 
 /**
- * Hủy persistent worker hiện tại (dùng khi đổi cấu hình, Phiên mới, Dừng, hoặc lỗi)
+ * Hủy persistent worker duy nhất trên server (tối đa 1 warm worker ~180MB RAM)
  */
 function destroyPersistentWorker(reason = 'reset') {
   if (!persistentWorker) return false;
@@ -193,12 +691,8 @@ function destroyPersistentWorker(reason = 'reset') {
     worker.idleTimer = null;
   }
 
-  if (worker.currentTurn) {
-    if (reason === 'user_stop') {
-      worker.currentTurn.stoppedByUser = true;
-    } else if (reason === 'client_disconnect') {
-      worker.currentTurn.clientDisconnected = true;
-    }
+  if (worker.currentTurn && (reason === 'user_stop' || reason === 'user_reset' || reason === 'server_shutdown')) {
+    worker.currentTurn.stoppedByUser = true;
   }
 
   worker.killTimer = terminateChildProcess(worker.child, worker.killTimer);
@@ -206,36 +700,72 @@ function destroyPersistentWorker(reason = 'reset') {
 }
 
 /**
- * Dừng tiến trình fallback one-shot (nếu đang chạy)
+ * Dừng đúng một lượt chạy cụ thể (cô lập tuyệt đối: đóng/dừng Tab B không giết tiến trình của Tab A)
  */
-function stopFallbackJob(reason = 'stop') {
-  if (!activeFallbackJob) return false;
-  const job = activeFallbackJob;
-  if (reason === 'user_stop') {
-    job.stoppedByUser = true;
-  } else if (reason === 'client_disconnect') {
-    job.clientDisconnected = true;
+function stopSingleTurn(turnRecord, reason = 'user_stop') {
+  if (!turnRecord || turnRecord.completed) {
+    return { stoppedTurn: false, terminatedProcess: false };
   }
-  job.killTimer = terminateChildProcess(job.child, job.killTimer);
-  return true;
+
+  turnRecord.stoppedByUser = true;
+  if (reason === 'user_reset' || reason === 'tab_deleted') {
+    turnRecord.skipSaveOnReset = true;
+  }
+
+  let terminated = false;
+  if (typeof turnRecord.cancelExecution === 'function') {
+    terminated = Boolean(turnRecord.cancelExecution(reason));
+  }
+
+  if (reason === 'user_reset' || reason === 'tab_deleted' || reason === 'server_shutdown') {
+    emitTurnEvent(turnRecord, {
+      type: 'done',
+      code: null,
+      signal: 'SIGTERM',
+      stoppedByUser: true,
+    });
+  } else if (reason === 'user_stop') {
+    const safetyTimer = setTimeout(() => {
+      if (!turnRecord.completed) {
+        emitTurnEvent(turnRecord, {
+          type: 'done',
+          code: null,
+          signal: 'SIGKILL',
+          stoppedByUser: true,
+        });
+      }
+    }, 2300);
+    safetyTimer.unref();
+  }
+
+  return { stoppedTurn: true, terminatedProcess: terminated };
 }
 
-/**
- * Dừng mọi tác vụ đang hoạt động hoặc worker nền theo yêu cầu (Stop / Shutdown / Reset)
- */
-function stopActiveExecution(reason = 'stop') {
-  const hadActiveTurn = Boolean((persistentWorker && persistentWorker.currentTurn) || activeFallbackJob);
-  const killedWorker = destroyPersistentWorker(reason);
-  const killedFallback = stopFallbackJob(reason);
-  return {
-    stoppedTurn: hadActiveTurn,
-    terminatedProcess: killedWorker || killedFallback,
-  };
+function stopAllActiveExecutions(reason = 'server_shutdown') {
+  let stoppedAny = false;
+  let terminatedAny = false;
+
+  for (const t of Array.from(turnsByTabId.values())) {
+    if (t && !t.completed) {
+      const res = stopSingleTurn(t, reason);
+      stoppedAny = stoppedAny || res.stoppedTurn;
+      terminatedAny = terminatedAny || res.terminatedProcess;
+    }
+  }
+
+  if (persistentWorker) {
+    terminatedAny = destroyPersistentWorker(reason) || terminatedAny;
+  }
+
+  for (const job of Array.from(activeOneShotJobs.values())) {
+    job.stoppedByUser = true;
+    job.killTimer = terminateChildProcess(job.child, job.killTimer);
+    terminatedAny = true;
+  }
+
+  return { stoppedTurn: stoppedAny, terminatedProcess: terminatedAny };
 }
 
-/**
- * Đặt lại bộ hẹn giờ tự giải phóng khi persistent worker nhàn rỗi lâu
- */
 function refreshWorkerIdleTimer(worker) {
   if (!worker) return;
   if (worker.idleTimer) {
@@ -341,9 +871,6 @@ function fetchModelsFromCli() {
   return modelsInFlight;
 }
 
-/**
- * Nạp sẵn public/marked.min.js vào RAM để phục vụ dưới 1ms
- */
 function preloadMarkedJs() {
   fs.readFile(PUBLIC_MARKED, (err, buf) => {
     if (!err && buf && buf.length > 0) {
@@ -352,9 +879,6 @@ function preloadMarkedJs() {
   });
 }
 
-/**
- * Đọc raw binary Buffer từ request POST (dùng cho upload ảnh nền lên tới 25MB)
- */
 function readRawBody(req, maxBytes = MAX_BG_UPLOAD_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -380,11 +904,11 @@ function readRawBody(req, maxBytes = MAX_BG_UPLOAD_BYTES) {
   });
 }
 
-// ===== QUẢN LÝ CUSTOM BACKGROUND & CUSTOM UI TRÊN SERVER =====
+// ===== QUẢN LÝ CUSTOM BACKGROUND & CUSTOM UI TRÊN SERVER (GIỮ NGUYÊN TƯƠNG THÍCH 100%) =====
 const DEFAULT_UI_STATE = {
   activeSkinId: '',
   background: {
-    mode: 'none', // 'none' | 'preset' | 'image' | 'url'
+    mode: 'none',
     preset: 'aurora',
     imageUrl: '',
     dim: 42,
@@ -423,6 +947,16 @@ function sanitizeHexColor(val, fallback) {
   return fallback;
 }
 
+function sanitizeCssImageUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  const cleaned = rawUrl.trim().replace(/["'()\\\r\n<>`\x00-\x1f]/g, '').slice(0, 2000);
+  if (!cleaned) return '';
+  if (cleaned.startsWith('/uploads/') || /^https?:\/\//i.test(cleaned)) {
+    return cleaned;
+  }
+  return '';
+}
+
 function normalizeUiState(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const bg = src.background && typeof src.background === 'object' ? src.background : {};
@@ -457,16 +991,17 @@ function normalizeUiState(raw) {
         }))
     : [];
 
-  const activeSkinId = typeof src.activeSkinId === 'string' && skins.some((s) => s.id === src.activeSkinId)
-    ? src.activeSkinId
-    : '';
+  const activeSkinId =
+    typeof src.activeSkinId === 'string' && skins.some((s) => s.id === src.activeSkinId)
+      ? src.activeSkinId
+      : '';
 
   return {
     activeSkinId,
     background: {
       mode: validBgModes.has(bg.mode) ? bg.mode : 'none',
       preset: validPresets.has(bg.preset) ? bg.preset : 'aurora',
-      imageUrl: typeof bg.imageUrl === 'string' ? bg.imageUrl.trim().slice(0, 2000) : '',
+      imageUrl: sanitizeCssImageUrl(bg.imageUrl),
       dim: clampNum(bg.dim, 0, 92, DEFAULT_UI_STATE.background.dim),
       cardOpacity: clampNum(bg.cardOpacity, 20, 100, DEFAULT_UI_STATE.background.cardOpacity),
       blur: clampNum(bg.blur, 0, 28, DEFAULT_UI_STATE.background.blur),
@@ -510,9 +1045,6 @@ function saveUiState(nextState) {
   return normalized;
 }
 
-/**
- * Biên dịch nội dung skin đang bật (.css hoặc .json) thành chuỗi CSS để áp dụng tức thì
- */
 function buildActiveSkinBundle(stateObj) {
   const result = {
     skinMeta: null,
@@ -565,12 +1097,11 @@ function buildUiApiPayload() {
     activeSkinName: bundle.skinMeta ? bundle.skinMeta.name : '',
     activeSkinCss: bundle.skinCss,
     activeSkinJson: bundle.skinJsonConfig,
+    serverBootId: SERVER_BOOT_ID,
+    serverPid: process.pid,
   };
 }
 
-/**
- * Đoạn mã phao cứu hộ dùng Shadow DOM cô lập 100% với CSS bên ngoài khi chạy giao diện .html tùy chỉnh
- */
 function buildHtmlSkinRescueSnippet(skinName) {
   const safeTitle = JSON.stringify(skinName || 'Custom HTML UI');
   return `
@@ -623,11 +1154,6 @@ function buildHtmlSkinRescueSnippet(skinName) {
 </script>`;
 }
 
-/**
- * Phục vụ trang giao diện chính:
- * - Nếu có ?default=1 hoặc ?safe=1 -> luôn phục vụ public/index.html gốc
- * - Nếu đang kích hoạt file .html Custom UI -> phục vụ file .html đó kèm nút cứu hộ Shadow DOM
- */
 function handleServeIndex(req, res, urlObj) {
   const forceDefault =
     urlObj &&
@@ -648,8 +1174,9 @@ function handleServeIndex(req, res, urlObj) {
           let finalHtml = htmlText;
           if (!skipRescue) {
             const snippet = buildHtmlSkinRescueSnippet(activeSkin.name);
-            if (/<\/body>/i.test(finalHtml)) {
-              finalHtml = finalHtml.replace(/<\/body>/i, `${snippet}\n</body>`);
+            const bodyCloseIdx = finalHtml.toLowerCase().lastIndexOf('</body>');
+            if (bodyCloseIdx !== -1) {
+              finalHtml = `${finalHtml.slice(0, bodyCloseIdx)}${snippet}\n${finalHtml.slice(bodyCloseIdx)}`;
             } else {
               finalHtml += snippet;
             }
@@ -693,11 +1220,45 @@ function serveDefaultIndexFile(req, res) {
   });
 }
 
-/**
- * Phục vụ ảnh nền đã upload tại GET /uploads/<filename>
- */
+function handleServePublicAsset(req, res, filename) {
+  if (!filename || path.basename(filename) !== filename || filename.includes('..')) {
+    sendJson(res, 400, { error: 'Tên tài nguyên không hợp lệ.' });
+    return;
+  }
+  const ext = path.extname(filename).toLowerCase();
+  const mime = PUBLIC_ASSET_MIMES[ext];
+  if (!mime) {
+    sendJson(res, 404, { error: 'Tài nguyên không được hỗ trợ.' });
+    return;
+  }
+  const fullPath = path.join(PUBLIC_DIR, filename);
+  fs.readFile(fullPath, (err, content) => {
+    if (err) {
+      sendJson(res, 404, { error: 'Không tìm thấy tài nguyên yêu cầu.' });
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': mime,
+      'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Length': content.length,
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    res.end(content);
+  });
+}
+
 function handleServeUploadedBackground(req, res, pathname) {
-  const rawName = decodeURIComponent(pathname.slice('/uploads/'.length));
+  let rawName = '';
+  try {
+    rawName = decodeURIComponent(pathname.slice('/uploads/'.length));
+  } catch {
+    sendJson(res, 400, { error: 'Tên file không hợp lệ.' });
+    return;
+  }
   if (!rawName || path.basename(rawName) !== rawName || rawName.includes('..')) {
     sendJson(res, 400, { error: 'Tên file không hợp lệ.' });
     return;
@@ -732,9 +1293,6 @@ function handleServeUploadedBackground(req, res, pathname) {
   });
 }
 
-/**
- * GET /api/ui/active.css -> Xuất stylesheet tổng hợp từ skin CSS/JSON đang bật + inlineCss
- */
 function handleServeActiveCss(req, res, urlObj) {
   if (urlObj && urlObj.searchParams.get('safe') === '1') {
     res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -757,9 +1315,6 @@ function handleServeActiveCss(req, res, urlObj) {
   res.end(buf);
 }
 
-/**
- * POST /api/ui/config -> Cập nhật cấu hình hình nền, màu sắc, cỡ chữ, inlineCss
- */
 async function handlePostUiConfig(req, res) {
   let body;
   try {
@@ -789,9 +1344,6 @@ async function handlePostUiConfig(req, res) {
   sendJson(res, 200, buildUiApiPayload());
 }
 
-/**
- * POST /api/ui/background -> Upload binary ảnh/GIF trực tiếp lên server
- */
 async function handlePostUiBackground(req, res) {
   const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   const rawFilenameHeader = String(req.headers['x-filename'] || 'background.jpg');
@@ -802,7 +1354,7 @@ async function handlePostUiBackground(req, res) {
     originalName = 'background';
   }
 
-  let ext = BG_MIME_TO_EXT[contentType] || path.extname(originalName).toLowerCase();
+  const ext = BG_MIME_TO_EXT[contentType] || path.extname(originalName).toLowerCase();
   if (!EXT_TO_BG_MIME[ext]) {
     sendJson(res, 400, {
       error: 'Chỉ hỗ trợ ảnh JPG, PNG, WEBP, GIF hoặc AVIF.',
@@ -859,9 +1411,6 @@ async function handlePostUiBackground(req, res) {
   sendJson(res, 200, buildUiApiPayload());
 }
 
-/**
- * DELETE /api/ui/background?id=...
- */
 function handleDeleteUiBackground(urlObj, res) {
   const id = urlObj.searchParams.get('id') || '';
   const cur = getUiState();
@@ -896,9 +1445,6 @@ function handleDeleteUiBackground(urlObj, res) {
   sendJson(res, 200, buildUiApiPayload());
 }
 
-/**
- * POST /api/ui/skin -> Upload hoặc cập nhật file code giao diện (.css, .html, .json)
- */
 async function handlePostUiSkin(req, res) {
   let body;
   try {
@@ -930,7 +1476,7 @@ async function handlePostUiSkin(req, res) {
     }
   }
   if (ext === '.htm') ext = '.html';
-  const skinType = ext.slice(1); // 'css' | 'html' | 'json'
+  const skinType = ext.slice(1);
 
   if (skinType === 'json') {
     try {
@@ -943,7 +1489,7 @@ async function handlePostUiSkin(req, res) {
 
   ensureUiDirs();
   const cur = getUiState();
-  let existing = updateId ? cur.skins.find((s) => s.id === updateId) : null;
+  const existing = updateId ? cur.skins.find((s) => s.id === updateId) : null;
 
   const id = existing ? existing.id : `skin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const filename = `${id}.${skinType}`;
@@ -966,9 +1512,10 @@ async function handlePostUiSkin(req, res) {
     return;
   }
 
-  const displayName = rawName.endsWith(`.${skinType}`) || (skinType === 'html' && rawName.endsWith('.htm'))
-    ? rawName.slice(0, 100)
-    : `${rawName.slice(0, 90)}.${skinType}`;
+  const displayName =
+    rawName.endsWith(`.${skinType}`) || (skinType === 'html' && rawName.endsWith('.htm'))
+      ? rawName.slice(0, 100)
+      : `${rawName.slice(0, 90)}.${skinType}`;
 
   const skinItem = {
     id,
@@ -996,9 +1543,6 @@ async function handlePostUiSkin(req, res) {
   });
 }
 
-/**
- * GET /api/ui/skin?id=... -> Xem hoặc tải lại nội dung file code UI đã lưu
- */
 function handleGetUiSkinContent(urlObj, res) {
   const id = urlObj.searchParams.get('id') || '';
   const cur = getUiState();
@@ -1016,9 +1560,6 @@ function handleGetUiSkinContent(urlObj, res) {
   }
 }
 
-/**
- * POST /api/ui/activate -> Kích hoạt một bản UI hoặc truyền { skinId: "" } để quay về mặc định
- */
 async function handlePostUiActivate(req, res) {
   let body;
   try {
@@ -1043,9 +1584,6 @@ async function handlePostUiActivate(req, res) {
   sendJson(res, 200, buildUiApiPayload());
 }
 
-/**
- * DELETE /api/ui/skin?id=... -> Xóa file giao diện khỏi server
- */
 function handleDeleteUiSkin(urlObj, res) {
   const id = urlObj.searchParams.get('id') || '';
   const cur = getUiState();
@@ -1072,9 +1610,6 @@ function handleDeleteUiSkin(urlObj, res) {
   sendJson(res, 200, buildUiApiPayload());
 }
 
-/**
- * Phục vụ thư viện Markdown cục bộ public/marked.min.js với Cache-Control 1 ngày
- */
 function handleServeMarked(req, res) {
   const sendBuffer = (buf) => {
     res.writeHead(200, {
@@ -1104,35 +1639,298 @@ function handleServeMarked(req, res) {
   });
 }
 
-/**
- * GET /api/models(?refresh=1)
- */
+// ===== MODELS, CUSTOM MODELS & SUBAGENTS API =====
 async function handleGetModels(urlObj, res) {
   const forceRefresh = urlObj.searchParams.get('refresh') === '1';
   if (modelsCache && !forceRefresh) {
-    sendJson(res, 200, { models: modelsCache, cached: true });
+    sendJson(res, 200, {
+      models: subagentsStore.mergeModelsWithCustom(modelsCache),
+      customModels: subagentsStore.getCustomModels(),
+      cached: true,
+    });
     return;
   }
 
   try {
-    const models = await fetchModelsFromCli();
-    sendJson(res, 200, { models, cached: false });
+    const cliModels = await fetchModelsFromCli();
+    sendJson(res, 200, {
+      models: subagentsStore.mergeModelsWithCustom(cliModels),
+      customModels: subagentsStore.getCustomModels(),
+      cached: false,
+    });
   } catch (err) {
-    sendJson(res, 500, {
-      error: err.message || 'Không thể tải danh sách models.',
-      models: modelsCache || [{ id: 'Auto', label: 'Auto (Mặc định)' }],
+    const fallbackBase = modelsCache || [{ id: 'Auto', label: 'Auto (Mặc định)' }];
+    sendJson(res, 200, {
+      warning: err.message || 'Không thể tải danh sách models từ CLI, đang dùng danh sách dự phòng.',
+      models: subagentsStore.mergeModelsWithCustom(fallbackBase),
+      customModels: subagentsStore.getCustomModels(),
+      cached: true,
     });
   }
 }
 
-/**
- * Khởi tạo một tiến trình agy persistent worker dùng --input-format stream-json --output-format stream-json
- */
-function createPersistentWorker({ cwd, model, mode, effort, sessionId }) {
+async function handlePostCustomModel(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+    return;
+  }
+
+  try {
+    const saved = await subagentsStore.upsertCustomModel(body);
+    const base = modelsCache || [{ id: 'Auto', label: 'Auto (Mặc định)' }];
+    sendJson(res, 200, {
+      ok: true,
+      model: saved,
+      models: subagentsStore.mergeModelsWithCustom(base),
+      customModels: subagentsStore.getCustomModels(),
+    });
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+  }
+}
+
+async function handleDeleteCustomModel(urlObj, res) {
+  const id = urlObj.searchParams.get('id') || '';
+  try {
+    await subagentsStore.deleteCustomModel(id);
+    const base = modelsCache || [{ id: 'Auto', label: 'Auto (Mặc định)' }];
+    sendJson(res, 200, {
+      ok: true,
+      models: subagentsStore.mergeModelsWithCustom(base),
+      customModels: subagentsStore.getCustomModels(),
+    });
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+  }
+}
+
+function handleGetSubagents(res) {
+  sendJson(res, 200, subagentsStore.getSnapshot());
+}
+
+async function handlePostSubagent(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+    return;
+  }
+
+  try {
+    const saved = await subagentsStore.upsertSubagent(body);
+    sendJson(res, 200, {
+      ok: true,
+      subagent: saved,
+      ...subagentsStore.getSnapshot(),
+    });
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+  }
+}
+
+async function handleDeleteSubagent(urlObj, res) {
+  const target = urlObj.searchParams.get('id') || urlObj.searchParams.get('handle') || '';
+  try {
+    await subagentsStore.deleteSubagent(target);
+    sendJson(res, 200, {
+      ok: true,
+      ...subagentsStore.getSnapshot(),
+    });
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+  }
+}
+
+async function handleResetStarterSubagents(res) {
+  try {
+    const snap = await subagentsStore.resetStarterSubagents();
+    sendJson(res, 200, { ok: true, ...snap });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
+// ===== TABS API =====
+function serializeTurnSummary(turnRecord) {
+  if (!turnRecord) return null;
+  return {
+    turnId: turnRecord.turnId,
+    tabId: turnRecord.tabId,
+    prompt: turnRecord.displayPrompt,
+    cwd: turnRecord.cwd,
+    model: turnRecord.model,
+    mode: turnRecord.mode,
+    effort: turnRecord.effort,
+    sessionId: turnRecord.isSubagent ? '' : turnRecord.sessionId,
+    isSubagent: Boolean(turnRecord.isSubagent),
+    subagent: turnRecord.subagentMeta || null,
+    contextTokens: turnRecord.acc.contextTokens || 0,
+    tokenBreakdown: turnRecord.acc.tokenBreakdown || null,
+    startedAt: turnRecord.startedAt,
+    finishedAt: turnRecord.finishedAt,
+    completed: turnRecord.completed,
+    stoppedByUser: turnRecord.stoppedByUser,
+    lastSeq: turnRecord.nextSeq - 1,
+  };
+}
+
+async function handleGetTabs(urlObj, res) {
+  const id = (urlObj.searchParams.get('id') || '').trim();
+  const activate = urlObj.searchParams.get('activate') === '1';
+  const includeActive = urlObj.searchParams.get('includeActive') === '1';
+
+  try {
+    if (id) {
+      const pendingTurn = turnsByTabId.get(id);
+      if (pendingTurn && pendingTurn.persistencePromise) {
+        await pendingTurn.persistencePromise;
+      }
+      const detail = await tabsStore.getTabDetail(id, { activate });
+      sendJson(res, 200, {
+        ...detail,
+        runningTabIds: getRunningTabIds(),
+        activeTurn: pendingTurn && !pendingTurn.completed ? serializeTurnSummary(pendingTurn) : null,
+      });
+      return;
+    }
+
+    const snap = tabsStore.getIndexSnapshot();
+    let activeDetail = null;
+    if (includeActive && snap.activeTabId) {
+      const pendingTurn = turnsByTabId.get(snap.activeTabId);
+      if (pendingTurn && pendingTurn.persistencePromise) {
+        await pendingTurn.persistencePromise;
+      }
+      activeDetail = await tabsStore.getTabDetail(snap.activeTabId);
+    }
+
+    sendJson(res, 200, {
+      ...snap,
+      runningTabIds: getRunningTabIds(),
+      activeDetail,
+    });
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+  }
+}
+
+async function handlePostCreateTab(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+    return;
+  }
+
+  try {
+    const created = await tabsStore.createTab(body);
+    sendJson(res, 200, {
+      ok: true,
+      ...created,
+      runningTabIds: getRunningTabIds(),
+    });
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+  }
+}
+
+async function handlePatchTab(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+    return;
+  }
+
+  const id = typeof body.id === 'string' ? body.id.trim() : '';
+  if (!isSafeId(id)) {
+    sendJson(res, 400, { error: 'Mã Tab không hợp lệ.' });
+    return;
+  }
+
+  try {
+    const updated = await tabsStore.updateTabMeta(id, body);
+    sendJson(res, 200, {
+      ok: true,
+      ...updated,
+      runningTabIds: getRunningTabIds(),
+    });
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+  }
+}
+
+async function handlePostImportTab(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+    return;
+  }
+
+  const targetId = typeof body.id === 'string' && isSafeId(body.id)
+    ? body.id
+    : tabsStore.getActiveOrDefaultTab().id;
+
+  try {
+    const imported = await tabsStore.importLegacySessionToTab(targetId, body);
+    sendJson(res, 200, {
+      ok: true,
+      ...imported,
+      runningTabIds: getRunningTabIds(),
+    });
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+  }
+}
+
+async function handleDeleteTab(urlObj, res) {
+  const id = (urlObj.searchParams.get('id') || '').trim();
+  if (!isSafeId(id)) {
+    sendJson(res, 400, { error: 'Mã Tab cần xóa không hợp lệ.' });
+    return;
+  }
+
+  // Chỉ dừng tiến trình của đúng Tab bị xóa, tuyệt đối không ảnh hưởng các Tab khác
+  const runningOnTab = turnsByTabId.get(id);
+  if (runningOnTab && !runningOnTab.completed) {
+    stopSingleTurn(runningOnTab, 'tab_deleted');
+  }
+  turnsByTabId.delete(id);
+
+  if (persistentWorker && !persistentWorker.currentTurn && persistentWorker.tabId === id) {
+    destroyPersistentWorker('tab_deleted');
+  }
+
+  try {
+    const result = await tabsStore.deleteTabPermanently(id);
+    sendJson(res, 200, {
+      ok: true,
+      ...result,
+      runningTabIds: getRunningTabIds(),
+    });
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message });
+  }
+}
+
+// ===== SPAWN AGY WORKERS (LUÔN TRUYỀN --add-dir <ATTACHMENTS_DIR>) =====
+function createPersistentWorker({ tabId, cwd, model, mode, effort, sessionId }) {
+  const attachmentsDir = attachmentsStore.getAttachmentsDir();
+  fs.mkdirSync(attachmentsDir, { recursive: true });
+
   const args = [
     '--input-format', 'stream-json',
     '--output-format', 'stream-json',
     '--mode', mode,
+    '--add-dir', attachmentsDir,
   ];
 
   if (model && model !== 'Auto') {
@@ -1154,6 +1952,7 @@ function createPersistentWorker({ cwd, model, mode, effort, sessionId }) {
 
   const worker = {
     child,
+    tabId: tabId || '',
     cwd,
     model,
     mode,
@@ -1169,9 +1968,7 @@ function createPersistentWorker({ cwd, model, mode, effort, sessionId }) {
     stderrDecoder: new StringDecoder('utf8'),
   };
 
-  child.stdin.on('error', () => {
-    // Tránh unhandled EPIPE nếu tiến trình con thoát sớm
-  });
+  child.stdin.on('error', () => {});
 
   const handleStdoutLine = (line) => {
     const trimmed = line.trim();
@@ -1284,9 +2081,6 @@ function createPersistentWorker({ cwd, model, mode, effort, sessionId }) {
   return worker;
 }
 
-/**
- * Kiểm tra persistentWorker hiện tại có khớp cấu hình & phiên để tái sử dụng hay không
- */
 function canReusePersistentWorker(worker, { cwd, model, mode, effort, sessionId }) {
   if (!worker || worker.currentTurn) return false;
   const { child } = worker;
@@ -1303,19 +2097,22 @@ function canReusePersistentWorker(worker, { cwd, model, mode, effort, sessionId 
 }
 
 /**
- * Chế độ Fallback: chạy tiến trình one-shot `agy -p=<prompt> [--resume <id>] --output-format stream-json`
+ * Chạy tiến trình one-shot độc lập (dùng cho: Subagent cô lập không --resume, Tab song song thứ 2, hoặc Fallback -p)
+ * Luôn cấp quyền đọc kho đính kèm bằng `--add-dir <ATTACHMENTS_DIR>`.
  */
-function runFallbackOneShotTurn({
+function runOneShotTurn({
+  turnRecord,
   rawPrompt,
   targetCwd,
   mode,
   model,
   effort,
   sessionId,
-  res,
-  sendSse,
-  heartbeat,
+  isFallback = false,
 }) {
+  const attachmentsDir = attachmentsStore.getAttachmentsDir();
+  fs.mkdirSync(attachmentsDir, { recursive: true });
+
   const useStdinForPrompt = Buffer.byteLength(rawPrompt, 'utf8') > MAX_INLINE_PROMPT_BYTES;
   const args = [];
 
@@ -1327,6 +2124,7 @@ function runFallbackOneShotTurn({
 
   args.push('--output-format', 'stream-json');
   args.push('--mode', mode);
+  args.push('--add-dir', attachmentsDir);
 
   if (model && model !== 'Auto') {
     args.push('--model', model);
@@ -1334,7 +2132,7 @@ function runFallbackOneShotTurn({
   if (effort && effort !== 'Default') {
     args.push('--effort', effort);
   }
-  if (sessionId) {
+  if (sessionId && !turnRecord.isSubagent) {
     args.push('--resume', sessionId);
   }
 
@@ -1347,20 +2145,26 @@ function runFallbackOneShotTurn({
       stdio: ['pipe', 'pipe', 'pipe'],
     });
   } catch (err) {
-    clearInterval(heartbeat);
-    sendSse({ type: 'error', error: `Không thể khởi chạy agy (fallback): ${err.message}` });
-    if (!res.writableEnded) res.end();
+    emitTurnEvent(turnRecord, { type: 'error', error: `Không thể khởi chạy agy: ${err.message}` });
+    emitTurnEvent(turnRecord, { type: 'done', code: 1, signal: null, stoppedByUser: false, fallback: isFallback });
     return;
   }
 
   const job = {
+    turnId: turnRecord.turnId,
+    tabId: turnRecord.tabId,
     child,
-    stoppedByUser: false,
-    clientDisconnected: false,
+    stoppedByUser: Boolean(turnRecord.stoppedByUser),
     completed: false,
     killTimer: null,
   };
-  activeFallbackJob = job;
+  activeOneShotJobs.set(turnRecord.turnId, job);
+
+  turnRecord.cancelExecution = () => {
+    job.stoppedByUser = true;
+    job.killTimer = terminateChildProcess(job.child, job.killTimer);
+    return true;
+  };
 
   child.stdin.on('error', () => {});
   if (useStdinForPrompt) {
@@ -1388,9 +2192,9 @@ function runFallbackOneShotTurn({
       ) {
         return;
       }
-      sendSse({ type: 'agy', data: parsed });
+      emitTurnEvent(turnRecord, { type: 'agy', data: parsed });
     } catch {
-      sendSse({ type: 'raw', text: trimmed.replace(ANSI_REGEX, '') });
+      emitTurnEvent(turnRecord, { type: 'raw', text: trimmed.replace(ANSI_REGEX, '') });
     }
   };
 
@@ -1398,7 +2202,7 @@ function runFallbackOneShotTurn({
     const cleaned = line.replace(ANSI_REGEX, '').split('\r').pop().trim();
     if (!cleaned) return;
     if (job.stoppedByUser && /context canceled/i.test(cleaned)) return;
-    sendSse({ type: 'stderr', text: cleaned });
+    emitTurnEvent(turnRecord, { type: 'stderr', text: cleaned });
   };
 
   child.stdout.on('data', (chunk) => {
@@ -1421,33 +2225,28 @@ function runFallbackOneShotTurn({
     }
   });
 
-  const onResClose = () => {
-    if (!job.completed && !res.writableEnded) {
-      stopFallbackJob('client_disconnect');
-    }
-  };
-  res.on('close', onResClose);
-
   let finished = false;
-  const cleanupFallback = () => {
-    res.removeListener('close', onResClose);
-    clearInterval(heartbeat);
+  const cleanupJob = () => {
     if (job.killTimer) {
       clearTimeout(job.killTimer);
       job.killTimer = null;
     }
-    if (activeFallbackJob === job) {
-      activeFallbackJob = null;
-    }
+    activeOneShotJobs.delete(turnRecord.turnId);
   };
 
   child.on('error', (err) => {
     if (finished) return;
     finished = true;
     job.completed = true;
-    cleanupFallback();
-    sendSse({ type: 'error', error: `Lỗi tiến trình agy (fallback): ${err.message}` });
-    if (!res.writableEnded) res.end();
+    cleanupJob();
+    emitTurnEvent(turnRecord, { type: 'error', error: `Lỗi tiến trình agy: ${err.message}` });
+    emitTurnEvent(turnRecord, {
+      type: 'done',
+      code: 1,
+      signal: null,
+      stoppedByUser: Boolean(job.stoppedByUser || turnRecord.stoppedByUser),
+      fallback: isFallback,
+    });
   });
 
   child.on('close', (code, signal) => {
@@ -1471,34 +2270,81 @@ function runFallbackOneShotTurn({
       }
     }
 
-    const stoppedByUser = job.stoppedByUser;
-    cleanupFallback();
+    const stoppedByUser = Boolean(job.stoppedByUser || turnRecord.stoppedByUser);
+    cleanupJob();
 
-    sendSse({
+    emitTurnEvent(turnRecord, {
       type: 'done',
       code,
       signal,
       stoppedByUser,
-      fallback: true,
+      fallback: isFallback,
     });
-
-    if (!res.writableEnded) {
-      res.end();
-    }
   });
 }
 
 /**
- * POST /api/chat -> Chạy lượt hội thoại trên persistent worker (tự fallback về -p + --resume nếu lỗi)
+ * GET /api/turn/status?tabId=...
  */
-async function handlePostChat(req, res) {
-  if (isTurnBusy()) {
-    sendJson(res, 409, {
-      error: 'Đang có một tiến trình agy khác chạy. Vui lòng chờ hoàn tất hoặc bấm Dừng.',
+function handleGetTurnStatus(urlObj, res) {
+  const requestedTabId = (urlObj.searchParams.get('tabId') || '').trim();
+  const runningTabIds = getRunningTabIds();
+  const targetTurn = requestedTabId
+    ? turnsByTabId.get(requestedTabId) || null
+    : latestTurn;
+
+  if (!targetTurn) {
+    sendJson(res, 200, {
+      hasTurn: false,
+      busy: false,
+      globalBusy: runningTabIds.length > 0,
+      runningTabIds,
+      maxConcurrentTurns: MAX_CONCURRENT_TURNS,
+      turn: null,
     });
     return;
   }
 
+  sendJson(res, 200, {
+    hasTurn: true,
+    busy: !targetTurn.completed,
+    globalBusy: runningTabIds.length > 0,
+    runningTabIds,
+    maxConcurrentTurns: MAX_CONCURRENT_TURNS,
+    turn: serializeTurnSummary(targetTurn),
+  });
+}
+
+/**
+ * GET /api/turn/stream?turnId=...&since=...
+ */
+function handleGetTurnStream(req, urlObj, res) {
+  const requestedTurnId = (urlObj.searchParams.get('turnId') || '').trim();
+  const requestedTabId = (urlObj.searchParams.get('tabId') || '').trim();
+  const rawSince = Number.parseInt(urlObj.searchParams.get('since') || '0', 10);
+  const sinceSeq = Number.isFinite(rawSince) && rawSince > 0 ? rawSince : 0;
+
+  let targetTurn = null;
+  if (requestedTurnId) {
+    targetTurn = turnsById.get(requestedTurnId) || null;
+  } else if (requestedTabId) {
+    targetTurn = turnsByTabId.get(requestedTabId) || null;
+  } else {
+    targetTurn = latestTurn;
+  }
+
+  if (!targetTurn) {
+    sendJson(res, 404, { error: 'Không tìm thấy lượt chạy yêu cầu trên server.' });
+    return;
+  }
+
+  subscribeToTurn(targetTurn, req, res, sinceSeq);
+}
+
+/**
+ * POST /api/chat -> Chạy lượt hội thoại đa Tab, hỗ trợ Subagent cô lập & đính kèm file
+ */
+async function handlePostChat(req, res) {
   let body;
   try {
     body = await readJsonBody(req);
@@ -1507,29 +2353,53 @@ async function handlePostChat(req, res) {
     return;
   }
 
-  if (isTurnBusy()) {
+  const requestedTabId = typeof body.tabId === 'string' && body.tabId.trim() ? body.tabId.trim() : '';
+  let tabMeta = requestedTabId
+    ? tabsStore.getTabMeta(requestedTabId)
+    : tabsStore.getActiveOrDefaultTab();
+
+  if (requestedTabId && !tabMeta) {
+    sendJson(res, 404, { error: 'Không tìm thấy Tab hội thoại yêu cầu.' });
+    return;
+  }
+  if (!tabMeta) {
+    const created = await tabsStore.createTab();
+    tabMeta = created.tab;
+  }
+
+  const tabId = tabMeta.id;
+  const existingTabTurn = turnsByTabId.get(tabId);
+  if (pendingChatSetups.has(tabId) || (existingTabTurn && !existingTabTurn.completed)) {
     sendJson(res, 409, {
-      error: 'Đang có một tiến trình agy khác chạy. Vui lòng chờ hoàn tất hoặc bấm Dừng.',
+      error: 'Tab này đang có tiến trình agy chạy. Vui lòng chờ hoàn tất hoặc bấm Dừng.',
+      activeTurnId: existingTabTurn ? existingTabTurn.turnId : null,
+      tabId,
+      runningTabIds: getRunningTabIds(),
     });
     return;
   }
-  chatSetupInProgress = true;
 
-  let rawPrompt = '';
-  let targetCwd = '';
-  let mode = 'plan';
-  let effort = 'Default';
-  let model = 'Auto';
-  let sessionId = '';
+  if (getActiveTurnCount() >= MAX_CONCURRENT_TURNS) {
+    sendJson(res, 409, {
+      error: `Đã đạt giới hạn tối đa ${MAX_CONCURRENT_TURNS} tiến trình chạy đồng thời để bảo vệ RAM Termux. Vui lòng chờ một Tab hoàn tất hoặc bấm Dừng.`,
+      maxConcurrentTurns: MAX_CONCURRENT_TURNS,
+      runningTabIds: getRunningTabIds(),
+    });
+    return;
+  }
+
+  pendingChatSetups.add(tabId);
 
   try {
-    rawPrompt = typeof body.prompt === 'string' ? body.prompt.replace(/\0/g, '') : '';
-    if (!rawPrompt.trim()) {
-      sendJson(res, 400, { error: 'Nội dung prompt không được để trống.' });
+    const rawUserInput = typeof body.prompt === 'string' ? body.prompt.replace(/\0/g, '') : '';
+    const { verifiedAttachments, promptPrefix } = attachmentsStore.resolveAttachmentsForPrompt(body.attachments);
+
+    if (!rawUserInput.trim() && verifiedAttachments.length === 0) {
+      sendJson(res, 400, { error: 'Nội dung prompt hoặc tệp đính kèm không được để trống.' });
       return;
     }
 
-    targetCwd = typeof body.cwd === 'string' ? body.cwd.trim() : '';
+    const targetCwd = typeof body.cwd === 'string' && body.cwd.trim() ? body.cwd.trim() : tabMeta.cwd;
     if (!targetCwd || !fs.existsSync(targetCwd)) {
       sendJson(res, 400, { error: `Thư mục làm việc không tồn tại: ${targetCwd || '(trống)'}` });
       return;
@@ -1545,57 +2415,202 @@ async function handlePostChat(req, res) {
       return;
     }
 
-    mode = typeof body.mode === 'string' && VALID_MODES.has(body.mode) ? body.mode : 'plan';
-    effort = typeof body.effort === 'string' && VALID_EFFORTS.has(body.effort) ? body.effort : 'Default';
-    model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : 'Auto';
-    sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+    let mode = typeof body.mode === 'string' && VALID_MODES.has(body.mode) ? body.mode : tabMeta.mode;
+    let effort = typeof body.effort === 'string' && VALID_EFFORTS.has(body.effort) ? body.effort : tabMeta.effort;
+    let model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : tabMeta.model;
+    let sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : (tabMeta.sessionId || '');
 
-    if (model !== 'Auto' && model.startsWith('-')) {
-      sendJson(res, 400, { error: 'Tên model không hợp lệ.' });
-      return;
+    if (model !== 'Auto') {
+      const mCheck = validateModelId(model);
+      if (!mCheck.ok) {
+        sendJson(res, 400, { error: mCheck.error });
+        return;
+      }
+      model = mCheck.id;
     }
-    if (sessionId && sessionId.startsWith('-')) {
+
+    if (sessionId && (sessionId.startsWith('-') || !/^[a-zA-Z0-9._:-]+$/.test(sessionId))) {
       sendJson(res, 400, { error: 'Session ID không hợp lệ.' });
       return;
     }
 
-    // Tắt thuật toán Nagle (TCP_NODELAY) để đẩy từng mảnh chữ SSE ra socket ngay lập tức
-    if (req.socket && typeof req.socket.setNoDelay === 'function') {
-      req.socket.setNoDelay(true);
-    }
-    if (res.socket && typeof res.socket.setNoDelay === 'function') {
-      res.socket.setNoDelay(true);
-    }
+    // Xác định Subagent (từ trường subagentHandle hoặc cú pháp @handle ở đầu prompt)
+    let resolvedSubagent = null;
+    let subagentTaskText = rawUserInput;
+    const explicitHandle = typeof body.subagentHandle === 'string' ? body.subagentHandle.trim() : '';
 
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      'Connection': 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    res.flushHeaders();
-    // Đẩy khung mở luồng ngay tức thì để ReadableStream phía trình duyệt kích hoạt ở 0ms
-    res.write(': stream-open\n\n');
-
-    const sendSse = (payload) => {
-      if (!res.writableEnded && !res.destroyed) {
-        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    if (explicitHandle) {
+      resolvedSubagent = subagentsStore.findSubagent(explicitHandle);
+      if (!resolvedSubagent) {
+        sendJson(res, 404, { error: `Không tìm thấy Subagent @${explicitHandle.replace(/^@+/, '')}.` });
+        return;
       }
+      const leading = subagentsStore.parseLeadingMention(rawUserInput);
+      if (leading && leading.subagent.handle === resolvedSubagent.handle) {
+        subagentTaskText = leading.taskPrompt;
+      }
+    } else {
+      const leading = subagentsStore.parseLeadingMention(rawUserInput);
+      if (leading) {
+        resolvedSubagent = leading.subagent;
+        subagentTaskText = leading.taskPrompt;
+      }
+    }
+
+    const isSubagent = Boolean(resolvedSubagent);
+    let subagentMeta = null;
+    let effectivePromptForAgy = '';
+    let displayPrompt = rawUserInput;
+
+    if (isSubagent) {
+      if (resolvedSubagent.model && resolvedSubagent.model !== 'Auto') {
+        model = resolvedSubagent.model;
+      }
+      if (VALID_MODES.has(resolvedSubagent.mode)) {
+        mode = resolvedSubagent.mode;
+      }
+      if (VALID_EFFORTS.has(resolvedSubagent.effort)) {
+        effort = resolvedSubagent.effort;
+      }
+      // Cô lập phiên tuyệt đối: Subagent KHÔNG bao giờ truyền --resume <sessionId_chính>
+      sessionId = '';
+
+      const tabContextSummary = resolvedSubagent.includeTabContext
+        ? await tabsStore.getRecentContextSummary(tabId, 6000)
+        : '';
+
+      effectivePromptForAgy = subagentsStore.buildSubagentPrompt({
+        subagent: resolvedSubagent,
+        userPrompt: subagentTaskText,
+        tabContextSummary,
+        attachmentBlock: promptPrefix,
+      });
+
+      if (!displayPrompt.trim().startsWith(`@${resolvedSubagent.handle}`)) {
+        displayPrompt = `@${resolvedSubagent.handle} ${displayPrompt.trim()}`.trim();
+      }
+
+      subagentMeta = {
+        id: resolvedSubagent.id,
+        handle: resolvedSubagent.handle,
+        name: resolvedSubagent.name,
+        model,
+      };
+    } else {
+      if (!displayPrompt.trim() && verifiedAttachments.length > 0) {
+        displayPrompt = 'Hãy phân tích tệp đính kèm này.';
+      }
+      effectivePromptForAgy = promptPrefix
+        ? `${promptPrefix}\n\n${displayPrompt}`
+        : displayPrompt;
+    }
+
+    const startedAt = Date.now();
+    const turnId = crypto.randomUUID();
+    const userMessageId = `msg_u_${startedAt.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+    const assistantMessageId = `msg_a_${startedAt.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+
+    await tabsStore.autoTitleFromPrompt(tabId, displayPrompt);
+    await tabsStore.appendMessage(
+      tabId,
+      {
+        id: userMessageId,
+        turnId,
+        role: 'user',
+        text: displayPrompt,
+        attachments: verifiedAttachments,
+        subagent: subagentMeta,
+        createdAt: startedAt,
+      },
+      !isSubagent
+        ? { cwd: targetCwd, model, mode, effort }
+        : { cwd: targetCwd }
+    );
+
+    const updatedTabMeta = tabsStore.getTabMeta(tabId);
+
+    const turnRecord = {
+      turnId,
+      tabId,
+      userMessageId,
+      assistantMessageId,
+      prompt: effectivePromptForAgy,
+      displayPrompt,
+      cwd: targetCwd,
+      model,
+      mode,
+      effort,
+      sessionId: isSubagent ? '' : sessionId,
+      isSubagent,
+      subagentMeta,
+      startedAt,
+      finishedAt: null,
+      completed: false,
+      stoppedByUser: false,
+      skipSaveOnReset: false,
+      nextSeq: 1,
+      events: [],
+      bufferedBytes: 0,
+      subscribers: new Set(),
+      cancelExecution: null,
+      persistencePromise: null,
+      acc: {
+        fullMarkdown: '',
+        lastResponseStepIndex: null,
+        logsMap: new Map(),
+        logsOrder: [],
+        thoughtByStep: new Map(),
+        noticeMessage: '',
+        toolCount: 0,
+        thinkingTokensTotal: 0,
+        reusedWorker: false,
+        contextTokens: isSubagent ? 0 : (updatedTabMeta ? updatedTabMeta.contextTokens : 0),
+        tokenBreakdown: isSubagent ? null : (updatedTabMeta ? updatedTabMeta.tokenBreakdown : null),
+        sawStepUsage: false,
+      },
     };
 
-    const heartbeat = setInterval(() => {
-      if (!res.writableEnded && !res.destroyed) {
-        res.write(': ping\n\n');
-      }
-    }, 15000);
-    heartbeat.unref();
+    turnsByTabId.set(tabId, turnRecord);
+    turnsById.set(turnId, turnRecord);
+    latestTurn = turnRecord;
 
-    const desiredConfig = { cwd: targetCwd, model, mode, effort, sessionId };
+    // Gắn kết nối hiện tại làm subscriber đầu tiên
+    subscribeToTurn(turnRecord, req, res, 0);
+
+    // Nhánh 1: Subagent hoặc khi persistentWorker đang bận phục vụ Tab khác -> chạy tiến trình one-shot cô lập
+    if (isSubagent || (persistentWorker && persistentWorker.currentTurn)) {
+      emitTurnEvent(turnRecord, {
+        type: 'status',
+        phase: 'init',
+        reusedWorker: false,
+        sessionId: isSubagent ? '' : sessionId,
+        startedAt: turnRecord.startedAt,
+        tabTitle: updatedTabMeta ? updatedTabMeta.title : '',
+        subagent: subagentMeta,
+        userMessageId,
+      });
+
+      runOneShotTurn({
+        turnRecord,
+        rawPrompt: effectivePromptForAgy,
+        targetCwd,
+        mode,
+        model,
+        effort,
+        sessionId: isSubagent ? '' : sessionId,
+        isFallback: false,
+      });
+      return;
+    }
+
+    // Nhánh 2: Phiên chính sử dụng tối đa 1 persistent warm worker duy nhất
+    const desiredConfig = { tabId, cwd: targetCwd, model, mode, effort, sessionId };
     let worker = null;
     let reusedWorker = false;
 
     if (canReusePersistentWorker(persistentWorker, desiredConfig)) {
       worker = persistentWorker;
+      worker.tabId = tabId;
       reusedWorker = true;
       if (worker.idleTimer) {
         clearTimeout(worker.idleTimer);
@@ -1609,20 +2624,28 @@ async function handlePostChat(req, res) {
         worker = createPersistentWorker(desiredConfig);
         persistentWorker = worker;
       } catch (spawnErr) {
-        sendSse({
+        emitTurnEvent(turnRecord, {
+          type: 'status',
+          phase: 'init',
+          reusedWorker: false,
+          sessionId,
+          startedAt: turnRecord.startedAt,
+          tabTitle: updatedTabMeta ? updatedTabMeta.title : '',
+          userMessageId,
+        });
+        emitTurnEvent(turnRecord, {
           type: 'stderr',
           text: `Không thể tạo persistent worker (${spawnErr.message}), chuyển sang fallback -p...`,
         });
-        runFallbackOneShotTurn({
-          rawPrompt,
+        runOneShotTurn({
+          turnRecord,
+          rawPrompt: effectivePromptForAgy,
           targetCwd,
           mode,
           model,
           effort,
           sessionId,
-          res,
-          sendSse,
-          heartbeat,
+          isFallback: true,
         });
         return;
       }
@@ -1631,7 +2654,6 @@ async function handlePostChat(req, res) {
     const turn = {
       reusedWorker,
       stoppedByUser: false,
-      clientDisconnected: false,
       completed: false,
       emittedOutput: false,
       onAgyEvent: null,
@@ -1640,40 +2662,40 @@ async function handlePostChat(req, res) {
       onWorkerClosed: null,
     };
 
-    const onResClose = () => {
-      if (!turn.completed && !res.writableEnded) {
-        destroyPersistentWorker('client_disconnect');
+    turnRecord.cancelExecution = (reason) => {
+      turn.stoppedByUser = true;
+      if (persistentWorker === worker) {
+        return destroyPersistentWorker(reason);
       }
-    };
-    res.on('close', onResClose);
-
-    const detachTurnListeners = () => {
-      res.removeListener('close', onResClose);
+      worker.killTimer = terminateChildProcess(worker.child, worker.killTimer);
+      return true;
     };
 
     const triggerSeamlessFallback = (reasonText) => {
       if (turn.completed) return;
       turn.completed = true;
-      detachTurnListeners();
       if (worker.currentTurn === turn) {
         worker.currentTurn = null;
       }
-      const effectiveSessionId = worker.sessionId || sessionId;
-      destroyPersistentWorker('persistent_error_fallback');
-      sendSse({
+      const effectiveSessionId = worker.sessionId || turnRecord.sessionId || sessionId;
+      if (persistentWorker === worker) {
+        destroyPersistentWorker('persistent_error_fallback');
+      } else {
+        worker.killTimer = terminateChildProcess(worker.child, worker.killTimer);
+      }
+      emitTurnEvent(turnRecord, {
         type: 'stderr',
         text: `${reasonText} — tự động fallback sang chế độ -p${effectiveSessionId ? ' --resume' : ''}...`,
       });
-      runFallbackOneShotTurn({
-        rawPrompt,
+      runOneShotTurn({
+        turnRecord,
+        rawPrompt: effectivePromptForAgy,
         targetCwd,
         mode,
         model,
         effort,
         sessionId: effectiveSessionId,
-        res,
-        sendSse,
-        heartbeat,
+        isFallback: true,
       });
     };
 
@@ -1697,7 +2719,6 @@ async function handlePostChat(req, res) {
           r.status === 'ERROR' &&
           !turn.emittedOutput &&
           !turn.stoppedByUser &&
-          !turn.clientDisconnected &&
           /stream input|unmarshal|decode stream|missing the "event"/i.test(errMsg);
 
         if (isProtocolFailure) {
@@ -1710,21 +2731,19 @@ async function handlePostChat(req, res) {
           (r.finished_reason === 'interrupted' || /context canceled/i.test(errMsg));
 
         if (!isUserInterruptedResult) {
-          sendSse({ type: 'agy', data: parsed });
+          emitTurnEvent(turnRecord, { type: 'agy', data: parsed });
         }
 
         turn.completed = true;
-        detachTurnListeners();
-        clearInterval(heartbeat);
 
         if (worker.currentTurn === turn) {
           worker.currentTurn = null;
         }
-        if (persistentWorker === worker && !turn.stoppedByUser && !turn.clientDisconnected) {
+        if (persistentWorker === worker && !turn.stoppedByUser) {
           refreshWorkerIdleTimer(worker);
         }
 
-        sendSse({
+        emitTurnEvent(turnRecord, {
           type: 'done',
           code: r.status === 'ERROR' ? 1 : 0,
           signal: null,
@@ -1732,80 +2751,70 @@ async function handlePostChat(req, res) {
           persistent: true,
           reusedWorker,
         });
-
-        if (!res.writableEnded) {
-          res.end();
-        }
         return;
       }
 
-      sendSse({ type: 'agy', data: parsed });
+      emitTurnEvent(turnRecord, { type: 'agy', data: parsed });
     };
 
     turn.onStderr = (text) => {
       if (turn.completed) return;
       if (turn.stoppedByUser && /context canceled/i.test(text)) return;
-      sendSse({ type: 'stderr', text });
+      emitTurnEvent(turnRecord, { type: 'stderr', text });
     };
 
     turn.onRaw = (text) => {
       if (turn.completed) return;
-      sendSse({ type: 'raw', text });
+      emitTurnEvent(turnRecord, { type: 'raw', text });
     };
 
     turn.onWorkerClosed = (code, signal, procErr) => {
       if (turn.completed) return;
 
-      // Nếu worker chết đột ngột trước khi nhả chữ và không phải do người dùng bấm Dừng/ngắt kết nối -> fallback mượt
-      if (!turn.emittedOutput && !turn.stoppedByUser && !turn.clientDisconnected) {
+      if (!turn.emittedOutput && !turn.stoppedByUser) {
         const detail = procErr ? procErr.message : `mã thoát ${code ?? signal ?? 'unknown'}`;
         triggerSeamlessFallback(`Worker nền thoát đột ngột (${detail})`);
         return;
       }
 
       turn.completed = true;
-      detachTurnListeners();
-      clearInterval(heartbeat);
 
-      if (procErr && !turn.stoppedByUser && !turn.clientDisconnected) {
-        sendSse({ type: 'error', error: `Lỗi tiến trình agy: ${procErr.message}` });
+      if (procErr && !turn.stoppedByUser) {
+        emitTurnEvent(turnRecord, { type: 'error', error: `Lỗi tiến trình agy: ${procErr.message}` });
       }
 
-      sendSse({
+      emitTurnEvent(turnRecord, {
         type: 'done',
         code,
         signal,
-        stoppedByUser: turn.stoppedByUser,
+        stoppedByUser: Boolean(turn.stoppedByUser),
         persistent: true,
         reusedWorker,
       });
-
-      if (!res.writableEnded) {
-        res.end();
-      }
     };
 
     worker.currentTurn = turn;
 
-    // Báo ngay trạng thái khởi tạo / tái sử dụng warm worker về UI
-    sendSse({
+    emitTurnEvent(turnRecord, {
       type: 'status',
       phase: reusedWorker ? 'thinking' : 'init',
       reusedWorker,
       sessionId: worker.sessionId || sessionId || '',
+      startedAt: turnRecord.startedAt,
       init: reusedWorker ? worker.initInfo : null,
+      tabTitle: updatedTabMeta ? updatedTabMeta.title : '',
+      userMessageId,
     });
 
-    // Định dạng NDJSON chuẩn của agy --input-format stream-json:
-    // {"event":"user","message":{"content":"<prompt>"}}
-    const inputFrame = JSON.stringify({
-      event: 'user',
-      message: { content: rawPrompt },
-    }) + '\n';
+    const inputFrame =
+      JSON.stringify({
+        event: 'user',
+        message: { content: effectivePromptForAgy },
+      }) + '\n';
 
     try {
       worker.child.stdin.write(inputFrame, 'utf8', (writeErr) => {
-        if (writeErr && !turn.completed && !turn.emittedOutput && !turn.stoppedByUser && !turn.clientDisconnected) {
+        if (writeErr && !turn.completed && !turn.emittedOutput && !turn.stoppedByUser) {
           triggerSeamlessFallback(`Không ghi được stdin vào worker (${writeErr.message})`);
         }
       });
@@ -1813,34 +2822,214 @@ async function handlePostChat(req, res) {
       triggerSeamlessFallback(`Lỗi ghi stdin vào worker (${syncWriteErr.message})`);
     }
   } finally {
-    chatSetupInProgress = false;
+    pendingChatSetups.delete(tabId);
   }
 }
 
 /**
- * POST /api/stop -> Dừng lượt đang chạy VÀ hủy persistent worker để khởi động sạch ở lượt kế tiếp
+ * POST /api/stop -> Dừng theo { tabId, turnId } (không ảnh hưởng các Tab khác đang chạy)
  */
-function handlePostStop(res) {
-  const { stoppedTurn, terminatedProcess } = stopActiveExecution('user_stop');
+async function handlePostStop(req, res) {
+  let body = {};
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    body = {};
+  }
+
+  const turnId = typeof body.turnId === 'string' ? body.turnId.trim() : '';
+  const tabId = typeof body.tabId === 'string' ? body.tabId.trim() : '';
+
+  let targetTurn = null;
+  if (turnId) {
+    targetTurn = turnsById.get(turnId) || null;
+  } else if (tabId) {
+    targetTurn = turnsByTabId.get(tabId) || null;
+  } else {
+    targetTurn = latestTurn;
+  }
+
+  if (targetTurn) {
+    const { stoppedTurn, terminatedProcess } = stopSingleTurn(targetTurn, 'user_stop');
+    sendJson(res, 200, {
+      ok: true,
+      stopped: stoppedTurn,
+      workerReset: terminatedProcess,
+      tabId: targetTurn.tabId,
+      runningTabIds: getRunningTabIds(),
+    });
+    return;
+  }
+
   sendJson(res, 200, {
     ok: true,
-    stopped: stoppedTurn,
-    workerReset: terminatedProcess,
+    stopped: false,
+    workerReset: false,
+    runningTabIds: getRunningTabIds(),
   });
 }
 
 /**
- * POST /api/reset -> Dùng khi bấm "Phiên mới" hoặc đổi cấu hình muốn giải phóng ngay tiến trình nền
+ * POST /api/reset -> Làm mới phiên cho đúng { tabId } (cô lập, không giết tiến trình của Tab khác)
  */
-function handlePostReset(res) {
-  const { stoppedTurn, terminatedProcess } = stopActiveExecution('user_reset');
-  sendJson(res, 200, {
-    ok: true,
-    stopped: stoppedTurn,
-    workerReset: terminatedProcess,
-  });
+async function handlePostReset(req, res) {
+  let body = {};
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    body = {};
+  }
+
+  const requestedTabId = typeof body.tabId === 'string' && body.tabId.trim()
+    ? body.tabId.trim()
+    : '';
+  const targetTab = requestedTabId
+    ? tabsStore.getTabMeta(requestedTabId)
+    : tabsStore.getActiveOrDefaultTab();
+
+  if (!targetTab) {
+    sendJson(res, 404, { error: 'Không tìm thấy Tab cần làm mới.' });
+    return;
+  }
+
+  const tabId = targetTab.id;
+  let stoppedTurn = false;
+  let terminatedProcess = false;
+
+  const existingTurn = turnsByTabId.get(tabId);
+  if (existingTurn && !existingTurn.completed) {
+    const r = stopSingleTurn(existingTurn, 'user_reset');
+    stoppedTurn = r.stoppedTurn;
+    terminatedProcess = r.terminatedProcess;
+  }
+  turnsByTabId.delete(tabId);
+  if (latestTurn && latestTurn.tabId === tabId) {
+    latestTurn = null;
+  }
+
+  // Chỉ giải phóng persistentWorker nếu nó đang nhàn rỗi và thuộc về Tab/phiên này
+  if (
+    persistentWorker &&
+    !persistentWorker.currentTurn &&
+    (persistentWorker.tabId === tabId || (targetTab.sessionId && persistentWorker.sessionId === targetTab.sessionId))
+  ) {
+    terminatedProcess = destroyPersistentWorker('user_reset') || terminatedProcess;
+  }
+
+  try {
+    const resetSnap = await tabsStore.resetTabSession(tabId);
+    sendJson(res, 200, {
+      ok: true,
+      stopped: stoppedTurn,
+      workerReset: terminatedProcess,
+      ...resetSnap,
+      runningTabIds: getRunningTabIds(),
+    });
+  } catch (err) {
+    sendJson(res, err.statusCode || 500, { error: err.message });
+  }
 }
 
+/**
+ * POST /api/server/restart -> Khởi động lại server an toàn qua tiến trình con detached + unref
+ */
+async function handlePostServerRestart(req, res) {
+  await readJsonBody(req).catch(() => ({}));
+
+  sendJson(res, 200, {
+    ok: true,
+    restarting: true,
+    previousBootId: SERVER_BOOT_ID,
+    previousPid: process.pid,
+  });
+
+  const childEnv = {
+    ...buildChildEnv(),
+    HOST: String(HOST),
+    PORT: String(PORT),
+    POCKET_AGY_DATA_DIR: DATA_DIR,
+  };
+
+  const serverEntry = path.join(__dirname, 'server.js');
+  const pidFilePath = path.join(DATA_DIR, 'server.pid');
+
+  const restarterCode = `
+    const net = require('node:net');
+    const fs = require('node:fs');
+    const { spawn } = require('node:child_process');
+    const host = ${JSON.stringify(HOST)};
+    const port = ${Number(PORT)};
+    const entry = ${JSON.stringify(serverEntry)};
+    const cwd = ${JSON.stringify(__dirname)};
+    const pidFile = ${JSON.stringify(pidFilePath)};
+    let attempts = 0;
+
+    function launchNewServer() {
+      const child = spawn(process.execPath, [entry], {
+        cwd,
+        env: process.env,
+        detached: true,
+        stdio: 'ignore',
+      });
+      try {
+        fs.writeFileSync(pidFile, String(child.pid), 'utf8');
+      } catch {}
+      child.unref();
+      process.exit(0);
+    }
+
+    function waitPortClosed() {
+      attempts += 1;
+      const sock = net.createConnection({ host, port });
+      sock.setTimeout(300);
+      sock.on('connect', () => {
+        sock.destroy();
+        if (attempts > 55) {
+          launchNewServer();
+        } else {
+          setTimeout(waitPortClosed, 150);
+        }
+      });
+      sock.on('error', () => {
+        sock.destroy();
+        setTimeout(launchNewServer, 80);
+      });
+      sock.on('timeout', () => {
+        sock.destroy();
+        setTimeout(waitPortClosed, 150);
+      });
+    }
+
+    setTimeout(waitPortClosed, 120);
+  `;
+
+  setTimeout(async () => {
+    try {
+      await flushAllWrites();
+    } catch {
+      // ignore
+    }
+
+    try {
+      const helper = spawn(process.execPath, ['-e', restarterCode], {
+        cwd: __dirname,
+        env: childEnv,
+        detached: true,
+        stdio: 'ignore',
+      });
+      helper.unref();
+    } catch (err) {
+      console.error(`[Pocket AGY] Không thể chạy helper restart: ${err.message}`);
+      return;
+    }
+
+    stopAllActiveExecutions('server_shutdown');
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 1200).unref();
+  }, 100).unref();
+}
+
+// ===== HTTP SERVER ROUTER =====
 const server = http.createServer((req, res) => {
   let urlObj;
   try {
@@ -1854,6 +3043,16 @@ const server = http.createServer((req, res) => {
 
   if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/' || pathname === '/index.html')) {
     handleServeIndex(req, res, urlObj);
+    return;
+  }
+
+  if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/marked.min.js' || pathname === '/public/marked.min.js')) {
+    handleServeMarked(req, res);
+    return;
+  }
+
+  if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/features.css' || pathname === '/public/features.css')) {
+    handleServePublicAsset(req, res, 'features.css');
     return;
   }
 
@@ -1915,19 +3114,121 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/marked.min.js' || pathname === '/public/marked.min.js')) {
-    handleServeMarked(req, res);
-    return;
-  }
-
   if (req.method === 'GET' && pathname === '/favicon.ico') {
     res.writeHead(204);
     res.end();
     return;
   }
 
+  // Models & Custom Models
   if (req.method === 'GET' && pathname === '/api/models') {
     handleGetModels(urlObj, res);
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/models/custom') {
+    handlePostCustomModel(req, res);
+    return;
+  }
+
+  if (req.method === 'DELETE' && pathname === '/api/models/custom') {
+    handleDeleteCustomModel(urlObj, res);
+    return;
+  }
+
+  // Subagents
+  if (req.method === 'GET' && pathname === '/api/subagents') {
+    handleGetSubagents(res);
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/subagents') {
+    handlePostSubagent(req, res);
+    return;
+  }
+
+  if (req.method === 'DELETE' && pathname === '/api/subagents') {
+    handleDeleteSubagent(urlObj, res);
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/subagents/reset-defaults') {
+    handleResetStarterSubagents(res);
+    return;
+  }
+
+  // Tabs & Archive
+  if (req.method === 'GET' && pathname === '/api/tabs') {
+    handleGetTabs(urlObj, res);
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/tabs') {
+    handlePostCreateTab(req, res);
+    return;
+  }
+
+  if ((req.method === 'PATCH' || req.method === 'POST') && (pathname === '/api/tabs' || pathname === '/api/tabs/update')) {
+    handlePatchTab(req, res);
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/tabs/import') {
+    handlePostImportTab(req, res);
+    return;
+  }
+
+  if (req.method === 'DELETE' && pathname === '/api/tabs') {
+    handleDeleteTab(urlObj, res);
+    return;
+  }
+
+  // Attachments (Streaming upload, safe download/preview, stats & cleanup)
+  if (req.method === 'POST' && pathname === '/api/attachments') {
+    attachmentsStore.handleStreamUpload(req, res, urlObj);
+    return;
+  }
+
+  if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/api/attachments/file') {
+    attachmentsStore.handleServeAttachmentFile(req, res, urlObj);
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/attachments/stats') {
+    attachmentsStore
+      .getStorageStats()
+      .then((stats) => sendJson(res, 200, stats))
+      .catch((err) => sendJson(res, 500, { error: err.message }));
+    return;
+  }
+
+  if (req.method === 'DELETE' && pathname === '/api/attachments') {
+    const attId = urlObj.searchParams.get('id') || '';
+    attachmentsStore
+      .deleteAttachment(attId)
+      .then(() => attachmentsStore.getStorageStats())
+      .then((stats) => sendJson(res, 200, { ok: true, ...stats }))
+      .catch((err) => sendJson(res, err.statusCode || 400, { error: err.message }));
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/attachments/cleanup') {
+    readJsonBody(req)
+      .catch(() => ({}))
+      .then((body) => attachmentsStore.cleanupAttachments({ maxAgeDays: body.maxAgeDays || 0 }))
+      .then((result) => sendJson(res, 200, result))
+      .catch((err) => sendJson(res, 500, { error: err.message }));
+    return;
+  }
+
+  // Turn Execution & SSE
+  if (req.method === 'GET' && pathname === '/api/turn/status') {
+    handleGetTurnStatus(urlObj, res);
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/turn/stream') {
+    handleGetTurnStream(req, urlObj, res);
     return;
   }
 
@@ -1937,30 +3238,40 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'POST' && pathname === '/api/stop') {
-    handlePostStop(res);
+    handlePostStop(req, res);
     return;
   }
 
   if (req.method === 'POST' && pathname === '/api/reset') {
-    handlePostReset(res);
+    handlePostReset(req, res);
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/server/restart') {
+    handlePostServerRestart(req, res);
     return;
   }
 
   sendJson(res, 404, { error: 'Không tìm thấy endpoint yêu cầu.' });
 });
 
-// Nạp sẵn tài nguyên tĩnh và danh sách models ngầm ngay khi server khởi động (không chặn cổng lắng nghe)
 preloadMarkedJs();
 
 server.listen(PORT, HOST, () => {
-  console.log(`[Pocket AGY] Web UI đang lắng nghe nội bộ tại http://${HOST}:${PORT}`);
+  try {
+    fs.writeFileSync(path.join(DATA_DIR, 'server.pid'), String(process.pid), 'utf8');
+  } catch {
+    // ignore
+  }
+  console.log(`[Pocket AGY] Web UI đang lắng nghe nội bộ tại http://${HOST}:${PORT} (bootId=${SERVER_BOOT_ID})`);
   fetchModelsFromCli().catch((err) => {
     console.warn(`[Pocket AGY] Nạp sẵn cache models ngầm không thành công: ${err.message}`);
   });
 });
 
-function gracefulShutdown() {
-  stopActiveExecution('server_shutdown');
+async function gracefulShutdown() {
+  stopAllActiveExecutions('server_shutdown');
+  await flushAllWrites().catch(() => {});
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2500).unref();
 }

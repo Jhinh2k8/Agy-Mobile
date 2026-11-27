@@ -2,7 +2,10 @@ node_modules/
 *.log
 .DS_Store
 *.tmp
+*.tmp.*
+*.part.*
 *.bak
 .env
 data/
+.agy-uploads/
 
