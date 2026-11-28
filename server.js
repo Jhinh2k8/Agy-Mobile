@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Jhinh2k8 (Pocket AGY). Non-Commercial Use Only.
 'use strict';
+const freeTgpt = require('./lib/free-tgpt');
 
 const http = require('node:http');
 const fs = require('node:fs');
@@ -2071,7 +2072,21 @@ async function handlePostChat(req, res) {
       sessionId: targetWorkerSessionId,
     };
 
-    let worker = agyRunner.findReusableWorker(desiredConfig);
+    if (freeTgpt.isFreeModel(model)) {
+    emitTurnEvent(turnRecord, {
+      type: 'status', phase: 'init', reusedWorker: false,
+      sessionId: isSubagent ? '' : sessionId,
+      subagentSessionId: isSubagent ? subagentSessionId : '',
+      activeSubagentHandle: nextActiveSubagentHandle,
+      startedAt: turnRecord.startedAt,
+      tabTitle: updatedTabMeta ? updatedTabMeta.title : '',
+      subagent: subagentMeta, userMessageId, coord: coordSummaryNow,
+    });
+    freeTgpt.runFreeTgptTurn({ turnRecord, prompt: displayPrompt || effectivePromptForAgy, cwd: executionCwd, model, tabsStore, execRegistry, emitTurnEvent });
+    return;
+  }
+
+  let worker = agyRunner.findReusableWorker(desiredConfig);
     let reusedWorker = false;
 
     if (worker) {
