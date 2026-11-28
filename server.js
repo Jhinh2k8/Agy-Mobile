@@ -2502,6 +2502,18 @@ async function handlePostBtw(req, res) {
     slotLimits: SLOT_LIMITS,
     availableModels: getAvailableModelsSnapshot(),
   });
+    const useFreeBtw = !process.env.POCKET_AGY_BIN
+      && process.env.POCKET_AGY_BTW_FREE !== '0'
+      && (
+        freeTgpt.isFreeModel(explicitModel)
+        || !explicitModel
+        || explicitModel === 'Auto'
+        || explicitModel === tabMeta.model
+      );
+    if (useFreeBtw) {
+      btwCfg.model = freeTgpt.isFreeModel(explicitModel) ? explicitModel : 'free/btw';
+      btwCfg.tier = TIER_LIGHT;
+    }
 
   const btwId = `btw_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
   const startedAt = Date.now();
@@ -2608,7 +2620,7 @@ async function handlePostBtw(req, res) {
     execRegistry.removeBtw(btwId);
   };
 
-  const child = agyRunner.spawnOneShotAgy({
+  const child = (useFreeBtw ? freeTgpt.spawnBtwProcess : agyRunner.spawnOneShotAgy)({
     tabId,
     rawPrompt: fullBtwPrompt,
     cwd: execCwd,
