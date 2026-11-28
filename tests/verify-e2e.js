@@ -12,17 +12,22 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const vm = require('node:vm');
+const zlib = require('node:zlib');
 const { spawn, execFileSync } = require('node:child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const SERVER_JS = path.join(ROOT_DIR, 'server.js');
 const LIB_DIR = path.join(ROOT_DIR, 'lib');
+const COORD_CLI_JS = path.join(LIB_DIR, 'agent-coord-cli.js');
 const INDEX_HTML = path.join(ROOT_DIR, 'public', 'index.html');
+const APP_CSS = path.join(ROOT_DIR, 'public', 'app.css');
 const FEATURES_CSS = path.join(ROOT_DIR, 'public', 'features.css');
+const APP_JS = path.join(ROOT_DIR, 'public', 'app.js');
+const UI_CUSTOMIZER_JS = path.join(ROOT_DIR, 'public', 'ui-customizer.js');
 
-const TEST_PORT = 3199;
+const TEST_PORT = Number(process.env.E2E_PORT) || 3199;
 const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
-const E2E_DIR = '/tmp/pocket-agy-e2e';
+const E2E_DIR = TEST_PORT === 3199 ? '/tmp/pocket-agy-e2e' : `/tmp/pocket-agy-e2e-${TEST_PORT}`;
 const WORK_CWD = path.join(E2E_DIR, 'workspace');
 const MOCK_AGY_PATH = path.join(E2E_DIR, 'mock-agy.js');
 const INVOCATIONS_LOG = path.join(E2E_DIR, 'invocations.jsonl');
@@ -58,14 +63,19 @@ async function reqJson(method, urlPath, body, extraHeaders = {}, baseUrl = BASE_
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
-          const raw = Buffer.concat(chunks).toString('utf8');
+          const wireBuf = Buffer.concat(chunks);
+          const decodedBuf =
+            res.headers['content-encoding'] === 'gzip' && wireBuf.length > 0
+              ? zlib.gunzipSync(wireBuf)
+              : wireBuf;
+          const raw = decodedBuf.toString('utf8');
           let json = null;
           try {
             json = raw ? JSON.parse(raw) : null;
           } catch {
             json = null;
           }
-          resolve({ status: res.statusCode, headers: res.headers, raw, json });
+          resolve({ status: res.statusCode, headers: res.headers, raw, rawBytes: wireBuf.length, json });
         });
       }
     );
@@ -151,7 +161,7 @@ const resumedSid = resumeIdx !== -1 ? args[resumeIdx + 1] : '';
 const sessionId = resumedSid || ('conv_' + Math.random().toString(36).slice(2, 10));
 
 async function emitTurnForPrompt(promptText) {
-  recordCall({ mode: isStreamJsonInput ? 'persistent' : 'oneshot', promptPreview: String(promptText).slice(0, 300) });
+  recordCall({ mode: isStreamJsonInput ? 'persistent' : 'oneshot', promptPreview: String(promptText).slice(0, 300), promptFull: String(promptText).slice(0, 8000) });
 
   const slowMatch = String(promptText).match(/\\[SLOW_(\\d+)MS\\]/);
   const delayMs = slowMatch ? Number(slowMatch[1]) : 15;
@@ -271,6 +281,15 @@ async function runPhase1StaticChecks() {
   console.log(`   ✓ node --check xanh cho ${jsFiles.length} file backend.`);
 
   const { getModelTier } = require(path.join(LIB_DIR, 'model-tier.js'));
+  const { formatMarkdownForCard, buildVietnameseTtsSummary } = require(path.join(LIB_DIR, 'task-notify.js'));
+  assert.ok(!formatMarkdownForCard('- dòng gạch đầu').startsWith('-'), 'Phải đổi dấu - đầu dòng tránh lỗi getopts');
+  const ttsSample = buildVietnameseTtsSummary({
+    tabTitle: 'Sửa giao diện',
+    subagentHandle: 'coder',
+    markdown: 'Đã hoàn tất nâng cấp tại [server.js](file:///root/pocket-agy/server.js).\n```js\nconst a = 1;\n```',
+    isError: false,
+  });
+  assert.ok(ttsSample.includes('Agent coder') && !ttsSample.includes('const a = 1') && !ttsSample.includes('file://'), 'TTS phải lọc sạch code block và file://');
   for (const id of ['gemini-3.8-flash-low', 'gemini-3.8-flash-medium', 'claude-opus-5-5-low', 'claude-opus-5-5-medium']) {
     assert.equal(getModelTier(id), 'light', `${id} phải là hạng nhẹ`);
   }
@@ -282,13 +301,118 @@ async function runPhase1StaticChecks() {
   assert.equal(getModelTier('claude-opus-5-5-high', 'low'), 'heavy', 'Hậu tố ID ưu tiên hơn --effort');
   console.log('   ✓ Phân hạng model nhẹ (low/medium) / mạnh (high/xhigh/Auto) OK.');
 
-  const html = fs.readFileSync(INDEX_HTML, 'utf8');
-  const css = fs.readFileSync(FEATURES_CSS, 'utf8');
-  const openBraces = (css.match(/\{/g) || []).length;
-  const closeBraces = (css.match(/\}/g) || []).length;
-  assert.equal(openBraces, closeBraces, 'features.css lệch dấu ngoặc nhọn { }');
+  const {
+    inspectModelThinking,
+    resolveModelAndThinking,
+    getLowestThinkingForModel,
+  } = require(path.join(LIB_DIR, 'model-thinking.js'));
+  assert.equal(getLowestThinkingForModel('gpt-oss-120b-medium'), 'medium', 'gpt-oss-120b không có low, thấp nhất phải là medium');
+  assert.equal(getLowestThinkingForModel('gemini-pro-orchestrator'), 'Default', 'orchestrator không chia mức thinking riêng');
+  assert.equal(getLowestThinkingForModel('gemini-4-carbon-high'), 'low', 'gemini-4-carbon thấp nhất phải là low');
+  const customHighOnlyCatalog = [{ id: 'reasoner-x1-high' }, { id: 'reasoner-x1-xhigh' }];
+  const highOnlyInfo = inspectModelThinking('reasoner-x1-xhigh', customHighOnlyCatalog);
+  assert.deepEqual(highOnlyInfo.supportedLevels, ['high', 'xhigh']);
+  assert.equal(highOnlyInfo.lowestLevel, 'high', 'Model chỉ có high/xhigh thì thấp nhất phải là high');
+  const resolvedOss = resolveModelAndThinking({
+    modelId: 'gpt-oss-120b-medium',
+    requestedEffort: 'low',
+    preferLowest: true,
+  });
+  assert.deepEqual(
+    { model: resolvedOss.model, effort: resolvedOss.effort },
+    { model: 'gpt-oss-120b-medium', effort: 'medium' },
+    'Không được ép --effort low gây xung đột cho gpt-oss-120b-medium'
+  );
+  const resolvedOrch = resolveModelAndThinking({
+    modelId: 'gemini-pro-orchestrator',
+    requestedEffort: 'low',
+    preferLowest: true,
+  });
+  assert.deepEqual(
+    { model: resolvedOrch.model, effort: resolvedOrch.effort },
+    { model: 'gemini-pro-orchestrator', effort: 'Default' },
+    'Orchestrator phải giữ Default (không truyền --effort)'
+  );
+  const resolvedChatHigh = resolveModelAndThinking({
+    modelId: 'gemini-3.8-flash-low',
+    requestedEffort: 'high',
+    preferLowest: true,
+  });
+  assert.deepEqual(
+    { model: resolvedChatHigh.model, effort: resolvedChatHigh.effort },
+    { model: 'gemini-3.8-flash-high', effort: 'high' },
+    'Chọn chatting ở mức high phải đồng bộ luôn hậu tố model sang -high tránh xung đột CLI'
+  );
+  console.log('   ✓ Unit test model-thinking (tự dò mức thấp nhất + đồng bộ biến thể khi chọn thinking tùy ý) OK.');
 
-  // Kiểm tra toàn bộ thẻ <script> nội tuyến bằng vm.Script
+  const {
+    parseBtwCommand,
+    resolveBtwExecutionConfig,
+    summarizeLiveTurnForBtw,
+    buildBtwPrompt,
+    createBtwRamStore,
+  } = require(path.join(LIB_DIR, 'btw-helper.js'));
+  assert.deepEqual(parseBtwCommand('/btw'), { isBtw: true, question: '', hasQuestion: false });
+  assert.deepEqual(parseBtwCommand('  /BTW   Hàm này làm gì?  '), {
+    isBtw: true,
+    question: 'Hàm này làm gì?',
+    hasQuestion: true,
+  });
+  assert.equal(parseBtwCommand('/btwrong test').isBtw, false, 'Không được khớp nhầm lệnh bắt đầu bằng /btw liền chữ');
+  const btwAutoLightCfg = resolveBtwExecutionConfig({ tabModel: 'claude-opus-5-5-high' });
+  assert.equal(btwAutoLightCfg.tier, 'light', 'Khi Tab dùng model nặng, /btw mặc định chuyển sang hạng nhẹ để tránh nghẽn slot');
+  assert.equal(btwAutoLightCfg.mode, 'plan');
+  assert.equal(btwAutoLightCfg.disableSlashCommands, true);
+  const liveSnap = summarizeLiveTurnForBtw({
+    completed: false,
+    displayPrompt: ' Tối ưu hóa truy vấn SQL ',
+    acc: {
+      logsOrder: ['t1'],
+      logsMap: new Map([['t1', { text: '✅ [read_file] db.js', statusClass: 'done' }]]),
+      fullMarkdown: 'Đang kiểm tra index...',
+    },
+  });
+  assert.ok(liveSnap.includes('Tối ưu hóa truy vấn SQL') && liveSnap.includes('db.js'));
+  const sampleBtwPrompt = buildBtwPrompt({
+    question: 'Tên file vừa đọc là gì?',
+    tabTitle: 'Tối ưu DB',
+    liveTurnSummary: liveSnap,
+  });
+  assert.ok(sampleBtwPrompt.endsWith('Tên file vừa đọc là gì?'), 'Dòng cuối của buildBtwPrompt phải là nguyên văn câu hỏi');
+  const ramBtw = createBtwRamStore({ maxPerTab: 2 });
+  ramBtw.recordEntry('t1', { question: 'q1', answer: 'a1' });
+  ramBtw.recordEntry('t1', { question: 'q2', answer: 'a2' });
+  ramBtw.recordEntry('t1', { question: 'q3', answer: 'a3' });
+  assert.equal(ramBtw.getHistory('t1').length, 2, 'Kho RAM /btw phải tự cắt giới hạn maxPerTab');
+  console.log('   ✓ Unit test btw-helper (parseBtwCommand, chọn slot nhẹ, liveTurnSummary, RAM store) OK.');
+
+  const { createAgentCoordinator } = require(path.join(LIB_DIR, 'agent-coord.js'));
+  const coordEvents = [];
+  const unitCoord = createAgentCoordinator({ onEvent: (e) => coordEvents.push(e) });
+  assert.equal(unitCoord.registerTurn({ turnId: 'plan_t', tabId: 'tab_p', cwd: '/tmp/ws', mode: 'plan' }), null, 'mode=plan không tính là coding peer gây nhiễu');
+  unitCoord.registerTurn({ turnId: 'u_t1', tabId: 'tab_a', tabTitle: 'Backend', cwd: '/tmp/ws', mode: 'auto', displayPrompt: 'Sửa auth' });
+  unitCoord.registerTurn({ turnId: 'u_t2', tabId: 'tab_b', tabTitle: 'API', cwd: '/tmp/ws/sub', mode: 'auto', displayPrompt: 'Thêm route' });
+  assert.ok(coordEvents.some((e) => e.type === 'peer_joined'), 'Workspace con/cha chồng lấp phải kích hoạt peer_joined');
+  unitCoord.recordToolStep('u_t1', { step_type: 'tool', tool_name: 'read_file', tool_info: { parameters: { Path: '/tmp/ws/shared.js' } } });
+  unitCoord.recordToolStep('u_t2', { step_type: 'tool', tool_name: 'edit_file', tool_info: { parameters: { Path: '/tmp/ws/shared.js' } } });
+  assert.ok(coordEvents.some((e) => e.type === 'peer_message' && e.message.kind === 'link_update'), 'Sửa file peer khác vừa đọc phải bắn link_update');
+  unitCoord.recordToolStep('u_t1', { step_type: 'tool', tool_name: 'write_file', tool_info: { parameters: { Path: '/tmp/ws/shared.js' } } });
+  assert.ok(coordEvents.some((e) => e.type === 'file_conflict'), 'Hai agent cùng ghi 1 file phải phát hiện file_conflict tức thì');
+  unitCoord.finishTurn('u_t2', { stoppedByUser: false });
+  const snapAfterFinish = unitCoord.getStatusSnapshot({ tabId: 'tab_a', turnId: 'u_t1' });
+  assert.equal(snapAfterFinish.recentPeers.length, 1, 'Agent vừa xong phải lưu vào recentPeers để peer còn chạy biết file đã đổi');
+  console.log('   ✓ Unit test agent-coord (chồng lấp workspace, phát hiện xung đột write-write & link read-write) OK.');
+
+  const html = fs.readFileSync(INDEX_HTML, 'utf8');
+  const appCss = fs.readFileSync(APP_CSS, 'utf8');
+  const css = fs.readFileSync(FEATURES_CSS, 'utf8');
+  for (const [cssName, cssContent] of [['app.css', appCss], ['features.css', css]]) {
+    const openB = (cssContent.match(/\{/g) || []).length;
+    const closeB = (cssContent.match(/\}/g) || []).length;
+    assert.equal(openB, closeB, `${cssName} lệch dấu ngoặc nhọn { }`);
+  }
+
+  // Kiểm tra toàn bộ thẻ <script> nội tuyến + các module JS frontend bằng vm.Script
   const scriptRegex = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
   let match;
   let scriptBlockCount = 0;
@@ -299,17 +423,37 @@ async function runPhase1StaticChecks() {
     allInlineJs.push(code);
     new vm.Script(code, { filename: `index.html#script_${scriptBlockCount}` });
   }
-  assert.ok(scriptBlockCount >= 2, 'Phải tìm thấy các khối <script> trong public/index.html');
-  console.log(`   ✓ Đã kiểm tra cú pháp ${scriptBlockCount} khối <script> bằng vm.Script.`);
+  assert.ok(scriptBlockCount >= 1, 'Phải tìm thấy khối <script> bảo vệ safe-mode trong public/index.html');
+  const appJsCode = fs.readFileSync(APP_JS, 'utf8');
+  const uiCustomizerCode = fs.readFileSync(UI_CUSTOMIZER_JS, 'utf8');
+  new vm.Script(appJsCode, { filename: 'public/app.js' });
+  new vm.Script(uiCustomizerCode, { filename: 'public/ui-customizer.js' });
+  console.log(`   ✓ Đã kiểm tra cú pháp ${scriptBlockCount} khối <script> nội tuyến + app.js + ui-customizer.js bằng vm.Script.`);
 
-  // Đối chiếu 100% getElementById với id trong HTML
+  // Kiểm tra file PWA: manifest.json, sw.js & các icon PNG chuẩn
+  const manifestPath = path.join(ROOT_DIR, 'public', 'manifest.json');
+  const swPath = path.join(ROOT_DIR, 'public', 'sw.js');
+  assert.ok(fs.existsSync(manifestPath), 'Thiếu public/manifest.json');
+  assert.ok(fs.existsSync(swPath), 'Thiếu public/sw.js');
+  const manifestObj = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  assert.equal(manifestObj.version, '1.1.0');
+  assert.equal(manifestObj.display, 'standalone');
+  assert.ok(Array.isArray(manifestObj.icons) && manifestObj.icons.length >= 3);
+  new vm.Script(fs.readFileSync(swPath, 'utf8'), { filename: 'public/sw.js' });
+  for (const iconFile of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']) {
+    const iconBuf = fs.readFileSync(path.join(ROOT_DIR, 'public', iconFile));
+    assert.equal(iconBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${iconFile} phải là PNG hợp lệ`);
+  }
+  console.log('   ✓ Tài nguyên PWA v1.1 (manifest.json, sw.js, bộ icon PNG 192/512/maskable) hợp lệ.');
+
+  // Đối chiếu 100% getElementById trên toàn bộ JS frontend với id trong HTML
   const htmlIds = new Set();
   const idAttrRegex = /\bid\s*=\s*["']([^"']+)["']/g;
   while ((match = idAttrRegex.exec(html)) !== null) {
     htmlIds.add(match[1]);
   }
 
-  const combinedJs = allInlineJs.join('\n');
+  const combinedJs = [...allInlineJs, appJsCode, uiCustomizerCode].join('\n');
   const getByIdRegex = /getElementById\(\s*(['"`])([^'"`]+)\1\s*\)/g;
   const referencedIds = [];
   const missingIds = [];
@@ -320,7 +464,18 @@ async function runPhase1StaticChecks() {
       missingIds.push(refId);
     }
   }
-  assert.ok(html.includes('id="slotChip"') && html.includes('renderSlotChip'), 'Header phải có chip slot mạnh/nhẹ');
+  assert.ok(html.includes('id="slotChip"') && combinedJs.includes('renderSlotChip'), 'Header phải có chip slot mạnh/nhẹ');
+  assert.ok(
+    html.includes('class="top-bar-main"') &&
+      html.includes('class="header-tool-dock"') &&
+      html.includes('class="header-status-strip"') &&
+      html.includes('class="header-telemetry"'),
+    'Header phải tách 2 tầng gọn gàng (.top-bar-main + .header-status-strip) chống tràn đè chữ trên mobile'
+  );
+  assert.ok(
+    !css.includes('.slot-chip:not(.any-busy) { display: none; }'),
+    'Chip slot mạnh/nhẹ phải hiển thị ổn định ở thanh trạng thái thay vì bị ẩn trên mobile'
+  );
   assert.ok(referencedIds.length >= 60, 'Số lượng getElementById được quét quá ít bất thường.');
   assert.deepEqual(missingIds, [], `Phát hiện getElementById không khớp id HTML: ${missingIds.join(', ')}`);
   assert.ok(
@@ -328,8 +483,14 @@ async function runPhase1StaticChecks() {
     'Phải thay thế hoàn toàn scheduleSaveActiveTabConfig cũ gây lỗi ghi đè ngược model từ tab'
   );
   assert.ok(
-    combinedJs.includes('applyActiveTabConfigPatch'),
-    'Phải dùng applyActiveTabConfigPatch để đồng bộ nguyên tử state + tab trước syncHeaderSummary'
+    combinedJs.includes('applyActiveTabConfigPatch') && combinedJs.includes('window.PocketAgyApp'),
+    'Phải dùng applyActiveTabConfigPatch & cầu nối window.PocketAgyApp đồng bộ giữa app.js và ui-customizer.js'
+  );
+  assert.ok(
+    html.includes('id="btwOverlayBackdrop"') &&
+      html.includes('id="stopMainTurnMiniBtn"') &&
+      combinedJs.includes("cmd: '/btw'"),
+    'Giao diện phải tích hợp đầy đủ hộp nổi /btw, nút dừng phụ khi gõ /btw và gợi ý lệnh /btw'
   );
   console.log(`   ✓ 100% (${referencedIds.length}/${referencedIds.length}) lời gọi getElementById khớp hoàn toàn với id trong HTML.`);
 }
@@ -340,6 +501,41 @@ async function runPhase2LiveE2E() {
   fs.mkdirSync(WORK_CWD, { recursive: true });
   createMockAgyScript();
 
+  // Tạo mock Termux Clipboard cô lập (không chạm vào Clipboard thật trên điện thoại khi chạy test!)
+  const mockClipFile = path.join(E2E_DIR, 'mock-clipboard.txt');
+  const mockClipGetBin = path.join(E2E_DIR, 'mock-clip-get.js');
+  const mockClipSetBin = path.join(E2E_DIR, 'mock-clip-set.js');
+  const mockNotifLog = path.join(E2E_DIR, 'mock-notify.jsonl');
+  const mockNotifBin = path.join(E2E_DIR, 'mock-termux-notif.js');
+  const mockVibrateBin = path.join(E2E_DIR, 'mock-termux-vibrate.js');
+  const mockTtsBin = path.join(E2E_DIR, 'mock-termux-tts.js');
+
+  for (const [binPath, kind] of [
+    [mockNotifBin, 'notif'],
+    [mockVibrateBin, 'vibrate'],
+  ]) {
+    fs.writeFileSync(
+      binPath,
+      `#!/usr/bin/env node\nconst fs = require('node:fs');\nfs.appendFileSync(${JSON.stringify(mockNotifLog)}, JSON.stringify({ kind: ${JSON.stringify(kind)}, args: process.argv.slice(2), stdin: '' }) + '\\n');\n`,
+      { mode: 0o755 }
+    );
+  }
+  fs.writeFileSync(
+    mockTtsBin,
+    `#!/usr/bin/env node\nconst fs = require('node:fs');\nconst stdin = fs.readFileSync(0, 'utf8');\nfs.appendFileSync(${JSON.stringify(mockNotifLog)}, JSON.stringify({ kind: 'tts', args: process.argv.slice(2), stdin }) + '\\n');\n`,
+    { mode: 0o755 }
+  );
+  fs.writeFileSync(
+    mockClipGetBin,
+    `#!/usr/bin/env node\nconst fs = require('node:fs');\nconst f = ${JSON.stringify(mockClipFile)};\nif (fs.existsSync(f)) {\n  const val = fs.readFileSync(f, 'utf8');\n  if (val === '__SIMULATE_HANG__') { setTimeout(() => {}, 10000); return; }\n  process.stdout.write(val);\n}\n`,
+    { mode: 0o755 }
+  );
+  fs.writeFileSync(
+    mockClipSetBin,
+    `#!/usr/bin/env node\nconst fs = require('node:fs');\nif (process.argv.length > 2) { process.stderr.write('unexpected argv'); process.exit(2); }\nlet data = '';\nprocess.stdin.setEncoding('utf8');\nprocess.stdin.on('data', (c) => { data += c; });\nprocess.stdin.on('end', () => { fs.writeFileSync(${JSON.stringify(mockClipFile)}, data, 'utf8'); });\n`,
+    { mode: 0o755 }
+  );
+
   const serverChild = spawn(process.execPath, [SERVER_JS], {
     cwd: ROOT_DIR,
     env: {
@@ -348,6 +544,11 @@ async function runPhase2LiveE2E() {
       PORT: String(TEST_PORT),
       POCKET_AGY_DATA_DIR: E2E_DIR,
       POCKET_AGY_BIN: MOCK_AGY_PATH,
+      POCKET_AGY_CLIPBOARD_GET_BIN: mockClipGetBin,
+      POCKET_AGY_CLIPBOARD_SET_BIN: mockClipSetBin,
+      POCKET_AGY_NOTIF_BIN: mockNotifBin,
+      POCKET_AGY_VIBRATE_BIN: mockVibrateBin,
+      POCKET_AGY_TTS_BIN: mockTtsBin,
       POCKET_AGY_MAX_ATTACHMENT_BYTES: String(2 * 1024 * 1024), // 2MB để test vượt ngưỡng nhanh gọn
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -356,11 +557,29 @@ async function runPhase2LiveE2E() {
   try {
     const bootUi = await waitForServerReady(BASE_URL);
     assert.ok(bootUi.serverBootId, 'Thiếu serverBootId từ /api/ui');
+    assert.equal(bootUi.version, '1.1.0', '/api/ui phải báo cáo version 1.1.0');
+    assert.equal(bootUi.versionLabel, 'v1.1', '/api/ui phải báo cáo versionLabel v1.1');
 
-    // 1. Kiểm tra tương thích ngược hệ thống /api/ui/* và static files
-    const idxRes = await reqJson('GET', '/');
+    // 1. Kiểm tra tương thích ngược hệ thống /api/ui/*, nén Gzip + ETag 304 và static files
+    const idxRes = await reqJson('GET', '/', null, { 'Accept-Encoding': 'gzip' });
     assert.equal(idxRes.status, 200);
+    assert.equal(idxRes.headers['content-encoding'], 'gzip', 'GET / phải trả nén gzip cho mobile');
     assert.ok(idxRes.raw.includes('tokenBadgeBtn'));
+
+    const appJsGzip = await reqJson('GET', '/app.js', null, { 'Accept-Encoding': 'gzip' });
+    assert.equal(appJsGzip.status, 200);
+    assert.equal(appJsGzip.headers['content-encoding'], 'gzip');
+    assert.ok(appJsGzip.headers.etag, 'Static file phải có ETag');
+    assert.ok(appJsGzip.rawBytes < Buffer.byteLength(appJsGzip.raw, 'utf8') * 0.55, 'Gzip phải giảm ít nhất ~45% dung lượng mạng');
+
+    const appJs304 = await reqJson('GET', '/app.js', null, { 'If-None-Match': appJsGzip.headers.etag });
+    assert.equal(appJs304.status, 304, 'Khi khớp ETag phải trả 304 Not Modified (0 byte tải lại)');
+    assert.equal(appJs304.rawBytes, 0);
+
+    const appCssRes = await reqJson('GET', '/app.css');
+    const uiCustRes = await reqJson('GET', '/ui-customizer.js');
+    assert.equal(appCssRes.status, 200);
+    assert.equal(uiCustRes.status, 200);
 
     const featCssRes = await reqJson('GET', '/features.css');
     assert.equal(featCssRes.status, 200);
@@ -644,9 +863,122 @@ async function runPhase2LiveE2E() {
     assert.ok(foundCustom && foundCustom.custom === true && foundCustom.maxContextTokens === 163840);
 
     const saGet = await reqJson('GET', '/api/subagents');
-    assert.ok(saGet.json.subagents.some((s) => s.handle === 'coder'));
-    assert.ok(saGet.json.subagents.some((s) => s.handle === 'reviewer'));
-    assert.ok(saGet.json.subagents.some((s) => s.handle === 'researcher'));
+    assert.ok(saGet.json.subagents.some((s) => s.handle === 'coder' && s.tag === 'coding'));
+    assert.ok(saGet.json.subagents.some((s) => s.handle === 'reviewer' && s.tag === 'coding'));
+    assert.ok(saGet.json.subagents.some((s) => s.handle === 'researcher' && s.tag === 'coding'));
+    assert.ok(saGet.json.subagents.some((s) => s.handle === 'chat' && s.tag === 'chatbot'));
+
+    const badSaTag = await reqJson('POST', '/api/subagents', {
+      handle: '@badtag',
+      tag: 'invalid_role',
+      name: 'Sai tag',
+    });
+    assert.equal(badSaTag.status, 400, 'Phải chặn tag Subagent không hợp lệ');
+
+    // Kiểm thử Agent tag="chatbot": pre-warm ngay khi ghim + chạy trong chat-sandbox rỗng + cờ --disable-slash-commands + --mode plan + --effort low
+    const pinChatPatch = await reqJson('PATCH', '/api/tabs', {
+      id: tab1Id,
+      activeSubagentHandle: 'chat',
+    });
+    assert.equal(pinChatPatch.status, 200);
+    await sleep(180);
+
+    const chatbotTurn = await collectSseEvents('POST', '/api/chat', {
+      tabId: tab1Id,
+      prompt: 'Chào bạn hiền, nay trời đẹp nhỉ!',
+      cwd: WORK_CWD,
+    });
+    assert.equal(chatbotTurn.status, 200);
+    const chatbotDone = chatbotTurn.events.find((e) => e.type === 'done');
+    assert.ok(chatbotDone && chatbotDone.subagent, 'Phải trả về thông tin subagent cho lượt @chat');
+    assert.equal(chatbotDone.subagent.handle, 'chat');
+    assert.equal(chatbotDone.subagent.tag, 'chatbot', 'Subagent @chat phải mang tag="chatbot"');
+    assert.equal(chatbotDone.reusedWorker, true, 'Ghim @chat trước khi gửi phải dựng sẵn worker ấm (0ms cold start ngay tin đầu)');
+
+    const invsAfterChatbot = fs.readFileSync(INVOCATIONS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const chatbotInv = invsAfterChatbot[invsAfterChatbot.length - 1];
+    assert.equal(chatbotInv.cwd, path.join(E2E_DIR, 'chat-sandbox'), 'Agent chatbot phải chạy trong thư mục chat-sandbox rỗng cô lập');
+    assert.ok(chatbotInv.args.includes('--disable-slash-commands'), 'Agent chatbot phải bật --disable-slash-commands để cắt quét skills/slash');
+    const cbModeIdx = chatbotInv.args.indexOf('--mode');
+    assert.ok(cbModeIdx !== -1 && chatbotInv.args[cbModeIdx + 1] === 'plan', 'Agent chatbot phải khóa --mode plan');
+    const cbEffIdx = chatbotInv.args.indexOf('--effort');
+    assert.ok(cbEffIdx !== -1 && chatbotInv.args[cbEffIdx + 1] === 'low', 'Agent chatbot mặc định phải ép --effort low');
+    assert.ok(!chatbotInv.promptPreview.includes('TÓM TẮT NGỮ CẢNH GẦN NHẤT CỦA TAB'), 'Agent chatbot mặc định không nhồi ngữ cảnh code của Tab');
+
+    const tab1AfterChatbot = await reqJson('GET', `/api/tabs?id=${encodeURIComponent(tab1Id)}`);
+    assert.equal(tab1AfterChatbot.json.tab.cwd, WORK_CWD, 'Chạy @chat trong sandbox không được làm đổi cwd gốc của Tab');
+
+    // 6b. Kiểm thử Tag "chatting" nâng cao:
+    // (1) Model không có low (gpt-oss-120b-medium) -> tự động set mức thấp nhất là medium thay vì low
+    const addOssChat = await reqJson('POST', '/api/subagents', {
+      handle: '@chat_oss',
+      tag: 'chatting',
+      name: 'Chat GPT-OSS',
+      model: 'gpt-oss-120b-medium',
+    });
+    assert.equal(addOssChat.status, 200);
+    assert.equal(addOssChat.json.subagent.tag, 'chatbot', 'Tag alias "chatting" phải chuẩn hóa hợp lệ');
+    assert.equal(addOssChat.json.subagent.model, 'gpt-oss-120b-medium');
+    assert.equal(addOssChat.json.subagent.effort, 'medium', 'Model không có low phải tự nhận mức thấp nhất là medium');
+
+    const ossChatTurn = await collectSseEvents('POST', '/api/chat', {
+      tabId: tab1Id,
+      prompt: '@chat_oss Chào từ model không có low',
+      cwd: WORK_CWD,
+    });
+    assert.equal(ossChatTurn.status, 200);
+    const invsAfterOss = fs.readFileSync(INVOCATIONS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const ossInv = invsAfterOss[invsAfterOss.length - 1];
+    const ossModelIdx = ossInv.args.indexOf('--model');
+    const ossEffIdx = ossInv.args.indexOf('--effort');
+    assert.equal(ossInv.args[ossModelIdx + 1], 'gpt-oss-120b-medium');
+    assert.equal(ossInv.args[ossEffIdx + 1], 'medium', 'Phải truyền --effort medium khớp với mức thấp nhất của gpt-oss-120b');
+
+    // (2) Model không hỗ trợ --effort (gemini-pro-orchestrator) -> tự giữ Default, không truyền --effort
+    const addOrchChat = await reqJson('POST', '/api/subagents', {
+      handle: '@chat_orch',
+      tag: 'chatting',
+      name: 'Chat Orchestrator',
+      model: 'gemini-pro-orchestrator',
+    });
+    assert.equal(addOrchChat.status, 200);
+    assert.equal(addOrchChat.json.subagent.effort, 'Default');
+    const orchChatTurn = await collectSseEvents('POST', '/api/chat', {
+      tabId: tab1Id,
+      prompt: '@chat_orch Chào từ orchestrator',
+      cwd: WORK_CWD,
+    });
+    assert.equal(orchChatTurn.status, 200);
+    const invsAfterOrch = fs.readFileSync(INVOCATIONS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const orchInv = invsAfterOrch[invsAfterOrch.length - 1];
+    assert.equal(orchInv.args.includes('--effort'), false, 'Orchestrator không được truyền cờ --effort');
+
+    // (3) Cho phép chọn mức thinking cao (vd: chatting ở mức high) -> tự đồng bộ model sang biến thể -high
+    const upgradeChatHigh = await reqJson('POST', '/api/subagents', {
+      handle: '@chat',
+      tag: 'chatting',
+      name: 'Trò chuyện sâu sắc',
+      model: 'gemini-3.8-flash-low',
+      effort: 'high',
+    });
+    assert.equal(upgradeChatHigh.status, 200);
+    assert.equal(upgradeChatHigh.json.subagent.model, 'gemini-3.8-flash-high', 'Đổi thinking của @chat sang high phải đồng bộ luôn biến thể model -high');
+    assert.equal(upgradeChatHigh.json.subagent.effort, 'high');
+
+    const highChatTurn = await collectSseEvents('POST', '/api/chat', {
+      tabId: tab1Id,
+      prompt: '@chat Bàn luận triết học ở mức thinking high',
+      cwd: WORK_CWD,
+    });
+    assert.equal(highChatTurn.status, 200);
+    const invsAfterHighChat = fs.readFileSync(INVOCATIONS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const highChatInv = invsAfterHighChat[invsAfterHighChat.length - 1];
+    assert.equal(highChatInv.cwd, path.join(E2E_DIR, 'chat-sandbox'), 'Chatting ở mức high vẫn chạy trong sandbox rỗng nhanh nhẹ');
+    assert.equal(highChatInv.args[highChatInv.args.indexOf('--model') + 1], 'gemini-3.8-flash-high');
+    assert.equal(highChatInv.args[highChatInv.args.indexOf('--effort') + 1], 'high', 'Chatting phải chạy đúng ở mức --effort high người dùng chọn');
+    console.log('   ✓ Tag Chatting tự dò mức thinking thấp nhất theo từng model & cho phép chọn mức thinking (vd: high) OK.');
+
+    await collectSseEvents('POST', '/api/chat', { tabId: tab1Id, prompt: '@off', cwd: WORK_CWD });
 
     const addSa = await reqJson('POST', '/api/subagents', {
       handle: '@auditor',
@@ -886,6 +1218,434 @@ async function runPhase2LiveE2E() {
     assert.equal(cleanAll.json.count, 0);
 
     console.log('   ✓ Stream Upload đính kèm, chống ghi đè, tự hủy .part & dọn dẹp 1 chạm OK.');
+
+    // 8. Kiểm tra PWA Endpoints, Clipboard 2 chiều (chống lỗi cờ '-' & chống treo nền) và Preflight Syntax Check
+    const mfRes = await reqJson('GET', '/manifest.json');
+    assert.equal(mfRes.status, 200);
+    assert.ok(String(mfRes.headers['content-type']).includes('application/manifest+json'));
+    assert.equal(mfRes.json.display, 'standalone');
+
+    const swRes = await reqJson('GET', '/sw.js');
+    assert.equal(swRes.status, 200);
+    assert.equal(swRes.headers['service-worker-allowed'], '/');
+    assert.ok(String(swRes.headers['cache-control']).includes('no-store'));
+
+    for (const pwaAsset of ['/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon.ico']) {
+      const assetRes = await reqJson('GET', pwaAsset);
+      assert.equal(assetRes.status, 200, `Asset PWA ${pwaAsset} phải trả về 200`);
+      assert.ok(String(assetRes.headers['content-type']).includes('image/png'));
+    }
+
+    // Clipboard: chuỗi bắt đầu bằng dấu '-' (bẫy getopts của termux-clipboard-set) + tiếng Việt đa dòng
+    const trickyClipText = '-n -e --evil-flag\nĐoạn lỗi từ trình duyệt cần gửi cho @coder 🚀';
+    const setClipRes = await reqJson('POST', '/api/clipboard', { text: trickyClipText });
+    assert.equal(setClipRes.status, 200);
+    assert.equal(setClipRes.json.ok, true);
+
+    const getClipRes = await reqJson('GET', '/api/clipboard');
+    assert.equal(getClipRes.status, 200);
+    assert.equal(getClipRes.json.ok, true);
+    assert.equal(getClipRes.json.text, trickyClipText);
+
+    const badSetClip = await reqJson('POST', '/api/clipboard', { wrongField: 123 });
+    assert.equal(badSetClip.status, 400);
+
+    // Giả lập Android chặn nền làm treo termux-clipboard-get -> phải tự ngắt timeout trả 504 gọn gàng
+    fs.writeFileSync(mockClipFile, '__SIMULATE_HANG__', 'utf8');
+    const hangClipRes = await reqJson('GET', '/api/clipboard');
+    assert.equal(hangClipRes.status, 504);
+    assert.equal(hangClipRes.json.timedOut, true);
+
+    // Preflight Syntax Check & dryRun restart
+    const preflightOk = await reqJson('GET', '/api/server/preflight');
+    assert.equal(preflightOk.status, 200);
+    assert.equal(preflightOk.json.ok, true);
+    assert.ok(preflightOk.json.checkedCount >= 12);
+
+    const dryRunRestart = await reqJson('POST', '/api/server/restart', { dryRun: true });
+    assert.equal(dryRunRestart.status, 200);
+    assert.equal(dryRunRestart.json.restarting, false);
+    assert.equal(dryRunRestart.json.dryRun, true);
+
+    console.log('   ✓ PWA routes, Clipboard 2 chiều (stdin an toàn + chống treo 504) & Preflight dryRun OK.');
+
+    // 9. Kiểm thử Thông báo hoàn thành tác vụ + Rung + TTS tiếng Việt + lọc theo ngưỡng minDurationSec
+    const tnInit = await reqJson('GET', '/api/task-notify');
+    assert.equal(tnInit.status, 200);
+    assert.equal(tnInit.json.available, true);
+    assert.equal(tnInit.json.enabled, false, 'Mặc định trên kho mới phải tắt cho tới khi bật');
+
+    // Bật thông báo với ngưỡng 20s -> lệnh nhanh 15ms khi đang mở trình duyệt KHÔNG được bắn thông báo làm phiền
+    const tnSet20 = await reqJson('POST', '/api/task-notify', {
+      enabled: true,
+      vibrate: true,
+      tts: true,
+      minDurationSec: 20,
+    });
+    assert.equal(tnSet20.status, 200);
+    assert.equal(tnSet20.json.enabled, true);
+    assert.equal(tnSet20.json.tts, true);
+
+    const shortChat = await collectSseEvents('POST', '/api/chat', {
+      tabId: extraTabId,
+      prompt: 'Lệnh siêu ngắn đang nhìn màn hình',
+      cwd: WORK_CWD,
+    });
+    assert.equal(shortChat.status, 200);
+    await sleep(350);
+    assert.ok(!fs.existsSync(mockNotifLog), 'Lượt chạy ngắn đang mở trình duyệt (< 20s) không được rung làm phiền');
+
+    // Đổi sang ngưỡng 0s (Mọi lượt xong) -> phải bắn đủ Notification (kèm 3 nút bấm) + Vibrate + TTS qua stdin
+    await reqJson('POST', '/api/task-notify', { minDurationSec: 0 });
+    const notifyChat = await collectSseEvents('POST', '/api/chat', {
+      tabId: extraTabId,
+      prompt: 'Tác vụ cần báo cáo qua thông báo & giọng nói',
+      cwd: WORK_CWD,
+    });
+    assert.equal(notifyChat.status, 200);
+
+    let notifEvents = [];
+    for (let i = 0; i < 35; i++) {
+      await sleep(100);
+      if (fs.existsSync(mockNotifLog)) {
+        notifEvents = fs
+          .readFileSync(mockNotifLog, 'utf8')
+          .trim()
+          .split('\n')
+          .filter(Boolean)
+          .map((l) => JSON.parse(l));
+        if (notifEvents.length >= 3) break;
+      }
+    }
+
+    assert.ok(notifEvents.length >= 3, 'Phải ghi nhận đủ 3 cuộc gọi (notif + vibrate + tts)');
+    const cardCall = notifEvents.find((e) => e.kind === 'notif');
+    const vibCall = notifEvents.find((e) => e.kind === 'vibrate');
+    const ttsCall = notifEvents.find((e) => e.kind === 'tts');
+
+    assert.ok(cardCall, 'Phải gọi termux-notification');
+    assert.ok(cardCall.args.includes('--button1') && cardCall.args.includes('▶ Chạy tiếp'), 'Phải có nút ▶ Chạy tiếp');
+    assert.ok(cardCall.args.includes('--button2') && cardCall.args.includes('💬 Nhắn tiếp'), 'Phải có nút 💬 Nhắn tiếp ($REPLY)');
+    assert.ok(cardCall.args.includes('--button3') && cardCall.args.includes('🌐 Mở Tab'), 'Phải có nút 🌐 Mở Tab');
+    assert.ok(vibCall && vibCall.args.includes('240'), 'Phải gọi termux-vibrate -d 240');
+    assert.ok(ttsCall && ttsCall.args.includes('vi') && ttsCall.stdin.length > 10, 'Phải truyền văn bản tiếng Việt qua stdin cho termux-tts-speak');
+
+    // Kiểm tra nút gửi thử POST /api/task-notify/test
+    const testBtnRes = await reqJson('POST', '/api/task-notify/test', { tabId: extraTabId, tabTitle: 'Tab Test' });
+    assert.equal(testBtnRes.status, 200);
+    assert.equal(testBtnRes.json.ok, true);
+
+    console.log('   ✓ Thông báo hoàn thành tác vụ (3 nút bấm + Rung + Giọng nói TTS tiếng Việt + lọc ngưỡng thông minh) OK.');
+
+    // Tắt lại task-notify để kiểm chứng riêng /btw không bắn thông báo và chạy song song chuẩn xác
+    await reqJson('POST', '/api/task-notify', { enabled: false });
+
+    // 10. Kiểm thử lệnh /btw (Hỏi nhanh bên lề): chạy SONG SONG ngay khi Tab đang bận code nặng, nhận ngữ cảnh live turn, 0 tốn Context/lịch sử chính
+    const beforeBtwDetail = await reqJson('GET', `/api/tabs?id=${encodeURIComponent(extraTabId)}`);
+    assert.equal(beforeBtwDetail.status, 200);
+    const msgCountBeforeParallel = beforeBtwDetail.json.messages.length;
+    const sidBeforeParallel = beforeBtwDetail.json.tab.sessionId;
+    const ctxBeforeParallel = beforeBtwDetail.json.tab.contextTokens;
+
+    const emptyBtwBad = await reqJson('POST', '/api/btw', { tabId: extraTabId, prompt: '/btw   ' });
+    assert.equal(emptyBtwBad.status, 400, 'Gửi /btw rỗng lên POST /api/btw phải báo 400');
+
+    // Khởi chạy lượt code chính tốn 500ms trên extraTab
+    const slowMainPromise = collectSseEvents('POST', '/api/chat', {
+      tabId: extraTabId,
+      prompt: '[SLOW_500MS] Đang refactor hệ thống thanh toán Stripe phức tạp',
+      cwd: WORK_CWD,
+    });
+
+    await sleep(90);
+
+    // NGAY TRONG LÚC extraTab đang bận chạy lượt chính -> bắn lệnh /btw trên chính extraTab!
+    const parallelBtw = await collectSseEvents('POST', '/api/btw', {
+      tabId: extraTabId,
+      prompt: '/btw Tác vụ chính trên tab đang làm gì vậy?',
+      cwd: WORK_CWD,
+    });
+    assert.equal(parallelBtw.status, 200, '/btw phải chạy song song thành công (HTTP 200) ngay cả khi Tab đang bận stream!');
+    const btwStartEvt = parallelBtw.events.find((e) => e.type === 'btw_start');
+    const btwDoneEvt = parallelBtw.events.find((e) => e.type === 'done');
+    assert.ok(btwStartEvt && btwStartEvt.whileMainBusy === true, 'Phải nhận diện đúng whileMainBusy=true');
+    assert.equal(btwStartEvt.tier, 'light', '/btw phải ưu tiên chạy ở slot nhẹ (🍃)');
+    assert.ok(
+      btwDoneEvt && btwDoneEvt.answer.includes('Tác vụ chính trên tab đang làm gì vậy?'),
+      'Phải nhận đủ câu trả lời stream từ /btw'
+    );
+
+    const slowMainDone = await slowMainPromise;
+    assert.equal(slowMainDone.status, 200, 'Tiến trình chính của Tab phải hoàn tất nguyên vẹn, không bị /btw làm gián đoạn');
+
+    // Kiểm tra invocations.jsonl: lượt gọi /btw phải có --mode plan, --disable-slash-commands, KHÔNG có --resume, và chứa ngữ cảnh lượt đang chạy!
+    const allInvocationsAfterBtw = fs
+      .readFileSync(INVOCATIONS_LOG, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+    const btwInvocation = allInvocationsAfterBtw.find(
+      (inv) => typeof inv.promptPreview === 'string' && inv.promptPreview.includes('[CHẾ ĐỘ /BTW')
+    );
+    assert.ok(btwInvocation, 'Phải tìm thấy lệnh gọi one-shot riêng của /btw');
+    assert.equal(btwInvocation.mode, 'oneshot');
+    assert.ok(btwInvocation.args.includes('--disable-slash-commands'), '/btw phải bật --disable-slash-commands');
+    assert.ok(
+      btwInvocation.args.includes('--mode') && btwInvocation.args[btwInvocation.args.indexOf('--mode') + 1] === 'plan',
+      '/btw phải khóa --mode plan an toàn'
+    );
+    assert.ok(!btwInvocation.args.includes('--resume'), '/btw tuyệt đối KHÔNG được truyền --resume làm bẩn phiên chính');
+
+    // Kiểm tra kho lịch sử chính của Tab: chỉ tăng đúng 2 tin nhắn (user + assistant của lượt chính), KHÔNG có dấu vết của /btw!
+    const afterBtwDetail = await reqJson('GET', `/api/tabs?id=${encodeURIComponent(extraTabId)}`);
+    assert.equal(afterBtwDetail.status, 200);
+    assert.equal(
+      afterBtwDetail.json.messages.length,
+      msgCountBeforeParallel + 2,
+      '/btw tuyệt đối không được ghi tin nhắn vào lịch sử chính của Tab'
+    );
+    assert.ok(
+      !afterBtwDetail.json.messages.some((m) => String(m.text || '').includes('Tác vụ chính trên tab đang làm gì vậy?')),
+      'Nội dung hỏi đáp /btw không được xuất hiện trong messages của Tab'
+    );
+    if (sidBeforeParallel) {
+      assert.equal(afterBtwDetail.json.tab.sessionId, sidBeforeParallel, '/btw không được làm lệch sessionId của Tab');
+    }
+    assert.ok(afterBtwDetail.json.tab.contextTokens >= ctxBeforeParallel);
+
+    // Lịch sử /btw tạm thời trong RAM phải lấy lại được qua GET /api/btw (phục vụ gõ `/btw` không tham số)
+    const getBtwHist = await reqJson('GET', `/api/btw?tabId=${encodeURIComponent(extraTabId)}`);
+    assert.equal(getBtwHist.status, 200);
+    assert.equal(getBtwHist.json.items.length, 1);
+    assert.equal(getBtwHist.json.items[0].whileMainBusy, true);
+
+    // Kiểm thử hủy riêng tiến trình /btw đang chạy chậm (POST /api/btw/stop) mà không chạm gì tới Tab
+    const slowBtwPromise = collectSseEvents('POST', '/api/btw', {
+      tabId: extraTabId,
+      question: '[SLOW_2500MS] Câu hỏi bên lề rất dài cần bấm Dừng',
+      cwd: WORK_CWD,
+    });
+    await sleep(100);
+    const stopBtwRes = await reqJson('POST', '/api/btw/stop', { tabId: extraTabId });
+    assert.equal(stopBtwRes.status, 200);
+    assert.equal(stopBtwRes.json.stopped, true);
+    const slowBtwStopped = await slowBtwPromise;
+    const stoppedDoneEvt = slowBtwStopped.events.find((e) => e.type === 'done');
+    assert.ok(stoppedDoneEvt && stoppedDoneEvt.stoppedByUser === true, 'Phải đánh dấu stoppedByUser=true khi dừng /btw');
+
+    // Xóa lịch sử /btw qua DELETE /api/btw
+    const delBtwRes = await reqJson('DELETE', `/api/btw?tabId=${encodeURIComponent(extraTabId)}`);
+    assert.equal(delBtwRes.status, 200);
+    const getBtwAfterDel = await reqJson('GET', `/api/btw?tabId=${encodeURIComponent(extraTabId)}`);
+    assert.equal(getBtwAfterDel.json.items.length, 0);
+
+    console.log('   ✓ Lệnh /btw bên lề (chạy song song lúc đang code, 0 tốn Context/lịch sử chính, dừng riêng & RAM history) OK.');
+
+    // ===== Sửa & Gửi lại (Hybrid) + chuyển nhánh ◀ 1/2 ▶ + Tách nhánh 🌿 =====
+    const readInvocations = () =>
+      fs.readFileSync(INVOCATIONS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const findInvocation = (needle) => readInvocations().filter((r) => String(r.promptFull || '').includes(needle));
+    const chatOn = (tabId, prompt, extra = {}) =>
+      collectSseEvents('POST', '/api/chat', { tabId, prompt, cwd: WORK_CWD, model: 'Auto', mode: 'auto', effort: 'Default', ...extra });
+    const doneOf = (r) => r.events.find((e) => e.type === 'done');
+    const detailOf = async (tabId) => (await reqJson('GET', `/api/tabs?id=${encodeURIComponent(tabId)}`)).json;
+
+    const editTab = (await reqJson('POST', '/api/tabs', { cwd: WORK_CWD, model: 'Auto', mode: 'auto' })).json.tab.id;
+    const r1 = await chatOn(editTab, 'EDT_Q1 câu hỏi đầu');
+    const sidMain = doneOf(r1).sessionId;
+    assert.ok(sidMain, 'Lượt đầu phải có sessionId');
+    await chatOn(editTab, 'EDT_Q2 câu hai (sẽ bị sửa)');
+    let det = await detailOf(editTab);
+    assert.equal(det.messages.length, 4);
+    const [mU1, mA1, mU2] = det.messages;
+    assert.ok(mU1.id && mA1.id && mU2.id, 'Tin nhắn phải có id ổn định');
+    assert.equal(mU1.branchInfo, null, 'Chưa rẽ nhánh thì không có branchInfo');
+
+    // Case 2: sửa lượt cuối -> giữ nguyên phiên (--resume), kèm chú thích bỏ qua yêu cầu cũ
+    const rEdit2 = await chatOn(editTab, 'EDT_Q2b câu hai đã sửa', { editFromMessageId: mU2.id });
+    assert.equal(rEdit2.status, 200);
+    assert.equal(doneOf(rEdit2).sessionId, sidMain, 'Sửa lượt cuối phải giữ nguyên phiên agy (Prompt Cache)');
+    const supInv = findInvocation('EDT_Q2b');
+    assert.ok(supInv.length >= 1 && supInv[0].promptFull.includes('BỎ QUA yêu cầu cũ'), 'Phải báo model bỏ qua yêu cầu cũ');
+    det = await detailOf(editTab);
+    assert.equal(det.messages.length, 4, 'Nhánh mới thay thế phần đuôi: u1,a1,u2b,a2b');
+    assert.equal(det.messages[2].text.startsWith('EDT_Q2b'), true);
+    assert.equal(det.messages[2].branchInfo.total, 2);
+    assert.equal(det.messages[2].branchInfo.index, 1);
+
+    // Chuyển nhánh về bản cũ & ngược lại
+    const swBack = await reqJson('POST', '/api/tabs/branch', { tabId: editTab, forkKey: det.messages[2].branchInfo.forkKey, direction: -1 });
+    assert.equal(swBack.status, 200);
+    assert.equal(swBack.json.messages[2].text.startsWith('EDT_Q2 '), true, 'Chuyển nhánh phải trả về bản cũ');
+    assert.equal(swBack.json.messages[2].branchInfo.index, 0);
+    assert.equal(swBack.json.messages.length, 4);
+    const swFwd = await reqJson('POST', '/api/tabs/branch', { tabId: editTab, forkKey: swBack.json.messages[2].branchInfo.forkKey, direction: 1 });
+    assert.equal(swFwd.json.messages[2].text.startsWith('EDT_Q2b'), true);
+    const swBad = await reqJson('POST', '/api/tabs/branch', { tabId: '../x' });
+    assert.equal(swBad.status, 400);
+
+    // Case 3: sửa giữa lịch sử (có lượt sau) -> mở phiên mới + nạp ngữ cảnh trước điểm sửa
+    await chatOn(editTab, 'EDT_Q3 câu ba');
+    det = await detailOf(editTab);
+    assert.equal(det.messages.length, 6);
+    const rRewind = await chatOn(editTab, 'EDT_Q2c sửa giữa lịch sử', { editFromMessageId: det.messages[2].id });
+    const rwInv = findInvocation('EDT_Q2c');
+    assert.ok(rwInv.length >= 1 && rwInv[0].promptFull.includes('NGỮ CẢNH HỘI THOẠI TRƯỚC ĐÓ'), 'Phải nạp seed ngữ cảnh');
+    assert.notEqual(doneOf(rRewind).sessionId, sidMain, 'Sửa giữa lịch sử phải mở phiên agy mới');
+    det = await detailOf(editTab);
+    assert.equal(det.messages.length, 4);
+    assert.equal(det.messages[2].branchInfo.total, 3, 'Ba phiên bản tại điểm rẽ');
+
+    // Case 1: sửa tin nhắn đầu -> phiên sạch hoàn toàn, không seed
+    const rRoot = await chatOn(editTab, 'EDT_ROOT làm lại từ đầu', { editFromMessageId: det.messages[0].id });
+    const rootInv = findInvocation('EDT_ROOT');
+    assert.ok(rootInv.length >= 1 && !rootInv[0].promptFull.includes('NGỮ CẢNH HỘI THOẠI'), 'Sửa tin đầu không được kèm seed');
+    det = await detailOf(editTab);
+    assert.equal(det.messages.length, 2);
+    assert.equal(det.messages[0].branchInfo.total, 2);
+    assert.ok(det.tab.sessionId && det.tab.sessionId !== sidMain);
+    const badEdit = await chatOn(editTab, 'x', { editFromMessageId: 'msg_khong_ton_tai' });
+    assert.equal(badEdit.status, 404, 'editFromMessageId không tồn tại phải 404');
+    const badEdit2 = await chatOn(editTab, 'x', { editFromMessageId: det.messages[1].id });
+    assert.equal(badEdit2.status, 400, 'Chỉ cho sửa tin nhắn của user');
+
+    // Tách nhánh 🌿 sang Tab mới + lượt đầu tự nạp ngữ cảnh kế thừa
+    det = await detailOf(editTab);
+    const forkRes = await reqJson('POST', '/api/tabs/fork', { tabId: editTab, upToMessageId: det.messages[1].id });
+    assert.equal(forkRes.status, 200);
+    assert.equal(forkRes.json.messages.length, 2);
+    assert.equal(forkRes.json.tab.sessionId, '');
+    assert.equal(forkRes.json.tab.forkedFrom.tabId, editTab);
+    assert.ok(forkRes.json.tab.title.startsWith('🌿'));
+    assert.notEqual(forkRes.json.messages[0].id, det.messages[0].id, 'Tab nhánh phải cấp id mới');
+    const forkTabId = forkRes.json.tab.id;
+    await chatOn(forkTabId, 'FORK_NEXT tiếp tục ở nhánh');
+    const forkInv = findInvocation('FORK_NEXT');
+    assert.ok(forkInv.length >= 1 && forkInv[0].promptFull.includes('NGỮ CẢNH HỘI THOẠI TRƯỚC ĐÓ'), 'Tab fork lượt đầu phải nạp seed');
+    assert.equal((await detailOf(editTab)).messages.length, 2, 'Tab gốc không bị ảnh hưởng bởi fork');
+
+    // Sửa 1 chạm khi model đang chạy: server tự dừng lượt cũ rồi rẽ nhánh mới
+    const liveTab = (await reqJson('POST', '/api/tabs', { cwd: WORK_CWD, model: 'Auto', mode: 'auto' })).json.tab.id;
+    await chatOn(liveTab, 'LIVE_BASE khởi động');
+    const slowOld = chatOn(liveTab, 'LIVE_SLOW [SLOW_3000MS] đang chạy dở');
+    await sleep(600);
+    const midDet = await detailOf(liveTab);
+    const slowUser = midDet.messages.find((m) => m.role === 'user' && m.text.startsWith('LIVE_SLOW'));
+    assert.ok(slowUser && slowUser.id, 'Tin nhắn đang chạy phải có id ngay để sửa');
+    const swWhileRunning = await reqJson('POST', '/api/tabs/branch', { tabId: liveTab, direction: -1, forkKey: '__root__' });
+    assert.equal(swWhileRunning.status, 409, 'Không cho chuyển nhánh khi Tab đang chạy');
+    const liveEdit = await chatOn(liveTab, 'LIVE_FIXED đã sửa lại', { editFromMessageId: slowUser.id });
+    assert.equal(liveEdit.status, 200, 'Sửa khi đang chạy phải tự dừng & gửi lại thành công');
+    const slowOldRes = await slowOld;
+    assert.ok(doneOf(slowOldRes) && doneOf(slowOldRes).stoppedByUser === true, 'Lượt cũ phải bị dừng');
+    const liveDet = await detailOf(liveTab);
+    assert.equal(liveDet.messages.length, 4);
+    assert.equal(liveDet.messages[2].text.startsWith('LIVE_FIXED'), true);
+    assert.equal(liveDet.messages[2].branchInfo.total, 2);
+    const oldBranch = await reqJson('POST', '/api/tabs/branch', { tabId: liveTab, forkKey: liveDet.messages[2].branchInfo.forkKey, direction: -1 });
+    assert.equal(oldBranch.json.messages[2].text.startsWith('LIVE_SLOW'), true, 'Nhánh cũ phải giữ phần trả lời dở dang');
+    assert.equal(oldBranch.json.messages.length, 4, 'Phần trả lời dở của lượt bị dừng được lưu vào đúng nhánh cũ');
+
+    // Xác minh file lưu trữ Tab v2 đã loại bỏ mảng messages trùng lặp trên đĩa
+    await sleep(60);
+    const rawTabDocOnDisk = JSON.parse(fs.readFileSync(path.join(E2E_DIR, 'tabs', `${editTab}.json`), 'utf8'));
+    assert.equal(rawTabDocOnDisk.version, 2);
+    assert.equal('messages' in rawTabDocOnDisk, false, 'File Tab v2 không được ghi trùng lặp mảng messages bên cạnh nodes');
+
+    console.log('   ✓ Sửa & Gửi lại (giữ phiên / seed giữa lịch sử / phiên sạch), chuyển nhánh ◀▶, Tách nhánh 🌿 & sửa 1 chạm khi đang chạy OK.');
+
+    // ===== 12. Điều phối giao tiếp & phát hiện xung đột giữa 2 Agent chạy song song trên cùng Workspace =====
+    const coordWs = path.join(E2E_DIR, 'shared-project');
+    fs.mkdirSync(coordWs, { recursive: true });
+    const coordTab1 = (await reqJson('POST', '/api/tabs', { cwd: coordWs, model: 'Auto', mode: 'auto', title: 'Agent Storage' })).json.tab.id;
+    const coordTab2 = (await reqJson('POST', '/api/tabs', { cwd: coordWs, model: 'Auto', mode: 'auto', title: 'Agent Router' })).json.tab.id;
+
+    const pCoord1 = collectSseEvents('POST', '/api/chat', {
+      tabId: coordTab1,
+      prompt: 'COORD_P1 [SLOW_2200MS] Tách module lưu trữ dữ liệu dùng chung',
+      cwd: coordWs,
+      mode: 'auto',
+    });
+    await sleep(120);
+
+    const pCoord2 = collectSseEvents('POST', '/api/chat', {
+      tabId: coordTab2,
+      prompt: 'COORD_P2 [SLOW_2200MS] Tối ưu router HTTP trong server',
+      cwd: coordWs,
+      mode: 'auto',
+    });
+    await sleep(140);
+
+    const runCoordCli = (cliArgs) => {
+      const cleanEnv = { ...process.env, POCKET_AGY_COORD_URL: `${BASE_URL}/api/coord` };
+      delete cleanEnv.POCKET_AGY_TAB_ID;
+      delete cleanEnv.POCKET_AGY_TURN_ID;
+      const out = execFileSync(process.execPath, [COORD_CLI_JS, ...cliArgs, '--json'], {
+        cwd: coordWs,
+        env: cleanEnv,
+        encoding: 'utf8',
+      });
+      return JSON.parse(out);
+    };
+
+    const sync1 = runCoordCli(['sync', '--tab', coordTab1, '--plan', 'Tách writeJsonAtomic sang lib/storage.js', '--files', 'lib/storage.js,server.js']);
+    assert.equal(sync1.ok, true);
+    assert.equal(sync1.hasConcurrentPeers, true, 'Agent 1 phải thấy Agent 2 đang chạy song song');
+    assert.equal(sync1.activePeers.length, 1);
+    assert.equal(sync1.activePeers[0].tabId, coordTab2);
+
+    const sync2 = runCoordCli(['sync', '--tab', coordTab2, '--plan', 'Cập nhật bảng định tuyến server.js', '--files', 'server.js,lib/ui-manager.js']);
+    assert.equal(sync2.ok, true);
+    assert.ok(
+      sync2.conflicts.some((c) => c.kind === 'concurrent_write_conflict' && c.file === 'server.js' && c.peerTabId === coordTab1),
+      'Agent 2 phải được cảnh báo ngay lập tức về xung đột cùng sửa server.js với Agent 1'
+    );
+    assert.ok(
+      sync2.unreadMessages.some((m) => m.fromTabId === coordTab1 && m.text.includes('writeJsonAtomic')),
+      'Agent 2 phải nhận được kế hoạch đồng bộ từ Agent 1'
+    );
+
+    // Agent 1 đọc thông báo kế hoạch của Agent 2 trước, sau đó gọi wait chặn chờ tin nhắn trao đổi trực tiếp
+    const status1BeforeWait = runCoordCli(['status', '--tab', coordTab1]);
+    assert.ok(
+      status1BeforeWait.unreadMessages.some((m) => m.fromTabId === coordTab2 && m.text.includes('Cập nhật bảng định tuyến')),
+      'Agent 1 phải đọc được kế hoạch vừa khai báo của Agent 2'
+    );
+
+    // Gửi tin nhắn trực tiếp từ Agent 2 sang Agent 1 & kiểm chứng wait đánh thức tức thì qua EventEmitter
+    const waitStartMs = Date.now();
+    const waitPromise = reqJson('GET', `/api/coord/wait?tabId=${encodeURIComponent(coordTab1)}&timeoutMs=3000`);
+    await sleep(40);
+    runCoordCli(['send', '--tab', coordTab2, '--to', coordTab1, 'Mình sửa phần cuối server.js, bạn export hàm ở đầu file để link nhé!']);
+    const waitSnap = await waitPromise;
+    assert.equal(waitSnap.status, 200);
+    assert.ok(Date.now() - waitStartMs < 1500, 'wait phải thức dậy ngay khi có tin nhắn mới thay vì chờ hết timeout');
+    assert.ok(
+      waitSnap.json.unreadMessages.some((m) => m.fromTabId === coordTab2 && m.text.includes('link nhé')),
+      'Lệnh wait phải đánh thức tức thì khi nhận tin nhắn phối hợp từ Agent đối tác'
+    );
+
+    const [resCoord1, resCoord2] = await Promise.all([pCoord1, pCoord2]);
+    assert.equal(resCoord1.status, 200);
+    assert.equal(resCoord2.status, 200);
+
+    const coordSseOnTab1 = resCoord1.events.filter((e) => e.type === 'coord');
+    assert.ok(
+      coordSseOnTab1.some((e) => e.kind === 'peer_joined') &&
+        coordSseOnTab1.some((e) => e.kind === 'message' && e.text.includes('link nhé')),
+      'Luồng SSE của Tab 1 phải đẩy trực tiếp sự kiện phối hợp đa Agent lên giao diện'
+    );
+
+    const coord2Inv = findInvocation('COORD_P2');
+    assert.ok(
+      coord2Inv.length >= 1 &&
+        coord2Inv[0].promptFull.includes('PHỐI HỢP ĐA AGENT ĐANG CHẠY SONG SONG TRÊN CÙNG WORKSPACE') &&
+        coord2Inv[0].promptFull.includes(coordTab1),
+      'Server phải tự động tiêm khối chỉ dẫn phối hợp đa Agent kèm thông tin của Agent 1 vào prompt của Agent 2'
+    );
+
+    console.log('   ✓ Điều phối đa Agent song song (tự tiêm prompt, sync kế hoạch, phát hiện xung đột file, gửi/nhận tin nhắn & SSE) OK.');
   } finally {
     serverChild.kill('SIGTERM');
     await sleep(200);
@@ -894,13 +1654,25 @@ async function runPhase2LiveE2E() {
 }
 
 async function runPhase3IsolatedRestartCheck() {
-  const restartPort = 3198;
+  const restartPort = TEST_PORT - 1;
   const restartUrl = `http://127.0.0.1:${restartPort}`;
-  const restartDataDir = '/tmp/pocket-agy-e2e-restart';
+  const restartDataDir = TEST_PORT === 3199 ? '/tmp/pocket-agy-e2e-restart' : `/tmp/pocket-agy-e2e-restart-${TEST_PORT}`;
   console.log(`3️⃣ [Phase 3] Kiểm thử cô lập POST /api/server/restart trên PORT=${restartPort} (KHÔNG đụng cổng 3000)...`);
 
   fs.rmSync(restartDataDir, { recursive: true, force: true });
   fs.mkdirSync(restartDataDir, { recursive: true });
+
+  // Tạo thư mục mã nguồn giả lập riêng cho bài test chặn lỗi cú pháp khi Restart (không đụng code thật!)
+  const mockPreflightRoot = path.join(restartDataDir, 'preflight-root');
+  fs.mkdirSync(path.join(mockPreflightRoot, 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(mockPreflightRoot, 'public'), { recursive: true });
+  fs.writeFileSync(path.join(mockPreflightRoot, 'server.js'), "'use strict';\nconst broken = {;\n", 'utf8');
+  fs.writeFileSync(path.join(mockPreflightRoot, 'lib', 'helper.js'), "'use strict';\nmodule.exports = 1;\n", 'utf8');
+  fs.writeFileSync(
+    path.join(mockPreflightRoot, 'public', 'index.html'),
+    '<!doctype html><html><body><script>function oops( {</script></body></html>',
+    'utf8'
+  );
 
   const firstChild = spawn(process.execPath, [SERVER_JS], {
     cwd: ROOT_DIR,
@@ -909,6 +1681,7 @@ async function runPhase3IsolatedRestartCheck() {
       POCKET_AGY_SUPERVISED: '',
       PORT: String(restartPort),
       POCKET_AGY_DATA_DIR: restartDataDir,
+      POCKET_AGY_PREFLIGHT_ROOT: mockPreflightRoot,
     },
     stdio: 'ignore',
   });
@@ -918,6 +1691,28 @@ async function runPhase3IsolatedRestartCheck() {
     const uiBefore = await waitForServerReady(restartUrl);
     const boot1 = uiBefore.serverBootId;
     const pid1 = uiBefore.serverPid;
+
+    // 3a. Khi có SyntaxError (ở cả server.js lẫn <script> index.html) -> PHẢI chặn Restart (HTTP 400) & giữ nguyên PID sống!
+    const blockedRestart = await reqJson('POST', '/api/server/restart', {}, {}, restartUrl);
+    assert.equal(blockedRestart.status, 400, 'Phải trả 400 khi phát hiện lỗi cú pháp');
+    assert.equal(blockedRestart.json.restarting, false);
+    assert.equal(blockedRestart.json.preflightFailed, true);
+    assert.equal(blockedRestart.json.errors.length, 2, 'Phải bắt được cả lỗi server.js lẫn <script> trong index.html');
+    assert.ok(blockedRestart.json.details.includes('server.js:2'), 'Phải chỉ rõ dòng lỗi server.js:2');
+
+    const uiStillAlive = await reqJson('GET', '/api/ui', null, {}, restartUrl);
+    assert.equal(uiStillAlive.status, 200);
+    assert.equal(uiStillAlive.json.serverPid, pid1, 'Server cũ phải giữ nguyên PID không bị sập khi chặn Restart');
+    assert.equal(uiStillAlive.json.serverBootId, boot1);
+    console.log('   ✓ Chốt chặn Syntax Check hoạt động chuẩn: chặn Restart khi lỗi cú pháp & giữ sống Server cũ.');
+
+    // Sửa lại code giả lập thành hợp lệ -> cho phép Restart bình thường
+    fs.writeFileSync(path.join(mockPreflightRoot, 'server.js'), "'use strict';\nconst ok = { ready: true };\n", 'utf8');
+    fs.writeFileSync(
+      path.join(mockPreflightRoot, 'public', 'index.html'),
+      '<!doctype html><html><body><script>function ok() { return 1; }</script></body></html>',
+      'utf8'
+    );
 
     const restartRes = await reqJson('POST', '/api/server/restart', {}, {}, restartUrl);
     assert.equal(restartRes.status, 200);
