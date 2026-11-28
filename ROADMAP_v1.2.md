@@ -53,3 +53,7 @@
 - **Tổng hợp những tính năng hay nhất từ các repo `AvenalJ`, `the-future-company/ag2r`, `wallentx`:**
   1. **Web PIN Lock & QR LAN Connect (Học từ `AvenalJ` & `ag2r`):** Khi người dùng mở cổng truy cập qua mạng Wi-Fi/LAN (ví dụ dùng PC truy cập vào Pocket AGY đang chạy trên điện thoại hoặc ngược lại), hiển thị mã QR Code kết nối nhanh kèm màn hình khóa **Mã PIN 4-6 số** để bảo vệ Web UI.
   2. **Android WakeLock & Battery Guard Toggle (Tối ưu cho `wallentx` / Termux):** Thêm nút gạt ngay trên Web UI để bật/tắt `termux-wake-lock`, giữ cho Android không bao giờ đóng băng tiến trình Ubuntu khi người dùng tắt màn hình điện thoại lúc Agent đang chạy tác vụ dài (như chạy E2E test 1 tiếng).
+  3. **PWA Instant Auto-Boot & On-Demand Wake-up (Mở PWA tự động bật Server):**
+     - **Service Worker Offline Interceptor (`public/sw.js`):** Khi mở PWA mà `server.js` chưa chạy, `sw.js` chặn lỗi mất kết nối, hiển thị màn hình *"⚡ Đang khởi động Pocket AGY Server..."* kèm vòng lặp tự động ping `/health` mỗi 500ms.
+     - **Android Intent & Termux Auto-Start Hook:** Từ màn hình chờ của `sw.js`, tự động kích hoạt Android Intent (`intent://...package=com.termux`) gọi Termux thức dậy. Đi kèm script cài đặt 1-lần vào `~/.bashrc` của Termux để tự động kiểm tra, khởi chạy ngầm `server.js` trong Ubuntu và tự chuyển tiêu điểm (focus) quay lại giao diện PWA ngay khi server sẵn sàng.
+     - **Supervisor Deep-Sleep (`lib/supervisor.js`):** Tự động giải phóng Warm Pool về chế độ ngủ đông (0% CPU) khi PWA đóng lâu và đánh thức tức thì ngay khi mở lại PWA.
