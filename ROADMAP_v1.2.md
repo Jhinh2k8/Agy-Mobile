@@ -1,5 +1,9 @@
 # 🎯 BẢN THIẾT KẾ KỸ THUẬT POCKET AGY v1.2 (ULTIMATE EDITION)
 > **Nguyên tắc triển khai cho Agent (@maincoder):** Thực hiện cuốn chiếu từng Phase (từ Phase 1 đến Phase 5). Hoàn thành, chạy `tests/verify-e2e.js` và `git commit` xong Phase trước mới chuyển sang Phase sau để tối ưu Context Token và tránh hụt Quota giữa chừng.
+> **⚡ LUẬT THÉP CHỐNG PHÌNH APP (ZERO-BLOAT RULES - KHÔNG CẦN OPTIMIZE ĐỢT 2):**
+> 1. **Zero NPM Dependencies:** Tuyệt đối KHÔNG cài thêm package ngoài vào `node_modules`. Dùng 100% Vanilla Node.js & Vanilla JS.
+> 2. **Kế thừa tối ưu v1.1:** Mọi bộ đếm (Quota Timer, RAM Watcher) phải tự động Pause khi ẩn trang (Page Visibility API) để tiết kiệm pin, và chỉ chạy On-Demand (khi có sự kiện), cấm chạy vòng lặp ngầm tốn CPU.
+> 3. **Giữ chuẩn Modular:** Viết code mới vào đúng các module nhỏ trong `lib/` và `public/`, tuyệt đối không làm phình lại `index.html` và `server.js`.
 
 ---
 
