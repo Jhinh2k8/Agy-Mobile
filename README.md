@@ -22,3 +22,7 @@ Sau đó mở trình duyệt trên điện thoại và truy cập vào cổng Lo
 
 ## 📜 Giấy phép (License)
 Chia sẻ **Miễn phí cho cộng đồng (Non-Commercial)**. Vui lòng không sử dụng cho mục đích thương mại và giữ nguyên tên tác giả **Jhinh2k8**.
+
+## 🗺️ Lộ trình cập nhật (Roadmap v1.2)
+- [ ] **Web-based Login & Auth:** Đăng nhập và xác thực tài khoản trực tiếp ngay trên giao diện Web UI thay vì phải thao tác thủ công qua màn hình CLI Termux.
+- [ ] **Quản lý phiên & Đổi nhanh tài khoản:** Hỗ trợ chuyển đổi tài khoản mượt mà ngay trên trình duyệt khi chạm giới hạn Quota.
