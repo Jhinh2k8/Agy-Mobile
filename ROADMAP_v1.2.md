@@ -1,59 +1,69 @@
-# 🎯 BẢN THIẾT KẾ KỸ THUẬT POCKET AGY v1.2 (ULTIMATE EDITION)
-> **Nguyên tắc triển khai cho Agent (@maincoder):** Thực hiện cuốn chiếu từng Phase (từ Phase 1 đến Phase 5). Hoàn thành, chạy `tests/verify-e2e.js` và `git commit` xong Phase trước mới chuyển sang Phase sau để tối ưu Context Token và tránh hụt Quota giữa chừng.
-> **⚡ LUẬT THÉP CHỐNG PHÌNH APP (ZERO-BLOAT RULES - KHÔNG CẦN OPTIMIZE ĐỢT 2):**
-> 1. **Zero NPM Dependencies:** Tuyệt đối KHÔNG cài thêm package ngoài vào `node_modules`. Dùng 100% Vanilla Node.js & Vanilla JS.
-> 2. **Kế thừa tối ưu v1.1:** Mọi bộ đếm (Quota Timer, RAM Watcher) phải tự động Pause khi ẩn trang (Page Visibility API) để tiết kiệm pin, và chỉ chạy On-Demand (khi có sự kiện), cấm chạy vòng lặp ngầm tốn CPU.
-> 3. **Giữ chuẩn Modular:** Viết code mới vào đúng các module nhỏ trong `lib/` và `public/`, tuyệt đối không làm phình lại `index.html` và `server.js`.
+# 🎯 BẢN THIẾT KẾ KỸ THUẬT POCKET AGY v1.2 (CLEAN & CONFLICT-FREE)
+
+> **⚡ NGUYÊN TẮC THỰC THI & CHỐNG PHÌNH APP (ZERO-BLOAT RULES):**
+> 1. **Cuốn chiếu từng Phase:** Hoàn thành, vượt qua 100% `tests/verify-e2e.js` và `git commit` xong từng Phase mới làm Phase tiếp theo.
+> 2. **Zero NPM Dependencies:** Tuyệt đối KHÔNG cài thêm thư viện ngoài vào `node_modules`. Dùng 100% Vanilla Node.js & Vanilla JS (kể cả QR SVG & PIN Auth).
+> 3. **Kế thừa tối ưu v1.1:** Mọi timer trên UI phải tự Pause khi ẩn trang (Page Visibility API), giữ nguyên kiến trúc modular trong `lib/` và `public/`.
 
 ---
 
-## 🥇 PHASE 1 (Ưu tiên #1 - Cấp thiết): Cập nhật hệ thống Model lên Gemini 4 & Dual-Engine
-- **Lý do:** Sau ngày 30/11/2026, Antigravity CLI gỡ `gemini-3.8-flash` để chuyển sang thế hệ Gemini 4. Cần cập nhật đầu tiên để đảm bảo toàn bộ slot chạy ổn định khi hồi Quota.
+## 🥇 PHASE 1: Gemini 4 Migration & Cross-Platform Detector (Nền móng)
+- **Mục tiêu:** Sẵn sàng cho hệ thống model mới sau mốc 30/11/2026 và tạo lá chắn an toàn để chạy được trên cả Termux lẫn PC.
 - **Công việc cụ thể:**
-  1. Cập nhật `lib/model-tier.js` và UI chọn model: Đổi nhánh Light mặc định trên Antigravity CLI sang **`gemini-4-hydrogen`**.
-  2. Cập nhật danh sách nhánh Heavy: **`gemini-4-carbon`**, **`gemini-4-neon`**, **`gemini-4-argon`** (giữ nguyên `claude-sonnet` và `gpt-oss-120b`).
-  3. **Tương thích kép (Dual-Engine):** Giữ nguyên hỗ trợ `gemini-3.8-flash` cho luồng gọi qua API Key của Google AI Studio (GGAI - nơi model này vẫn sống đến cuối năm 2027), tự động ánh xạ sang `gemini-4-hydrogen` khi chạy qua tiến trình Antigravity CLI.
+  1. Cập nhật `lib/model-tier.js` và UI chọn model: Đổi nhánh Light mặc định trên Antigravity CLI sang **`gemini-4-hydrogen`**; cập nhật nhánh Heavy gồm **`gemini-4-carbon`**, **`gemini-4-neon`**, **`gemini-4-argon`** (giữ `claude-sonnet` và `gpt-oss-120b`).
+  2. **Dual-Engine:** Giữ nguyên tùy chọn `gemini-3.8-flash` cho luồng gọi qua Google AI Studio API (GGAI).
+  3. **Environment Detector (`lib/preflight-check.js`):** Tự động nhận diện `IS_TERMUX_ANDROID` vs `IS_DESKTOP_PC`. Khi chạy trên PC, `lib/termux-bridge.js` tự chuyển sang chế độ giả lập an toàn (no-op stub) để tránh crash lỗi `ENOENT` và ẩn các nút riêng của Termux trên UI.
 
 ---
 
-## 🥈 PHASE 2 (Ưu tiên #2 - Lắp đồng hồ đo xăng): Unified Quota Tracking & Smart Fallback
-- **Học tập từ repo `04mg/caw` & `AvenalJ/AntigravityMobile`:** Đưa bảng giám sát Quota trực tiếp lên thanh Header thay vì phải gõ lệnh CLI thủ công.
+## 🥈 PHASE 2: Dynamic RAM/Swap Scanner (Chuẩn Vivo V60 Lite 8/256) & PC Mode
+- **Mục tiêu:** Hoàn thiện dứt điểm kiến trúc chia Slot & Pool trong `lib/model-tier.js` và `lib/supervisor.js`.
 - **Công việc cụ thể:**
-  1. **Đồng bộ từ lệnh `/usage` của Antigravity:** Hiển thị % còn lại của **Unified Gemini Pool** (bể gộp chung toàn bộ họ Gemini, tính theo trọng số drawdown giữa Heavy và Light) và **Third-Party Pool** (bể tách riêng của Claude/GPT-OSS) cho cả chu kỳ `5-Hour` và `Weekly`.
-  2. **Live Reset Countdown Timer:** Tự động bắt chuỗi thời gian hồi (ví dụ `Resets in 150h9m45s`) để hiển thị đồng hồ đếm ngược thời gian thực ngay trên Header Web UI.
-  3. **Smart Fallback (Cứu hộ phút 99):** Cảnh báo khi bể Gemini dưới 10%. Nếu chạm đáy 0% ở bước cuối dự án, tự động gợi ý chuyển luồng (Fallback) sang bể **Claude Sonnet** hoặc gọi **GGAI API** dự phòng để xuất nốt báo cáo tổng kết, hoặc kích hoạt đổi nhanh tài khoản (Phase 4).
-
----
-
-## 🥉 PHASE 3 (Ưu tiên #3 - Đa nền tảng Mobile & PC): Dynamic RAM Scanner & PC Unchained Mode
-- **Lý do:** Tự động thích nghi phần cứng cho cộng đồng Termux (từ máy 4GB đến 16GB) và mở rộng hỗ trợ chạy trực tiếp trên PC (Windows/macOS/Linux Desktop).
-- **Công việc cụ thể:**
-  1. **Thiết bị tham chiếu gốc trên Mobile (Baseline 1.0x):** Lấy cấu hình **Vivo V60 Lite 5G (Dimensity 7360-Turbo 8 nhân, 8GB RAM vật lý + Extended RAM/Swap từ 256GB ROM)** chạy chuẩn mức **`2 Heavy + 2 Light (2/2)`** kèm Tiered Re-warm Pool.
-  2. **Thuật toán quét phần cứng (`/proc/meminfo` & `os.cpus()`):** Kết hợp `MemTotal`, `MemAvailable` và `SwapFree` (nhận diện Extended RAM) trong `lib/preflight-check.js` & `lib/model-tier.js` để chia Tier:
-     - **📱 4GB RAM (0.5x):** `1 Heavy + 1 Light (1/1)` | Tắt Re-warm dưới nền để chống tràn RAM.
+  1. **Mốc tham chiếu Mobile (Baseline 1.0x):** **Vivo V60 Lite 5G (8GB RAM + Extended Swap từ 256GB ROM)** vận hành chuẩn mức **`2 Heavy + 2 Light (2/2)`** kèm Tiered Re-warm Pool.
+  2. **Thuật toán quét an toàn:** Đọc `/proc/meminfo` (`MemTotal`, `MemAvailable`, `SwapFree`) có `try/catch` fallback sang `os.totalmem()`/`os.freemem()` để chia cấu hình tự động:
+     - **📱 4GB RAM (0.5x):** `1 Heavy + 1 Light (1/1)` | Tắt Re-warm dưới nền.
      - **📱 6GB RAM hoặc 8GB thiếu Swap (0.75x):** `1 Heavy + 2 Light (1/2)` | Light Warm.
-     - **📱 8GB RAM + Extended Swap chuẩn Vivo V60 Lite (1.0x Baseline):** `2 Heavy + 2 Light (2/2)` | Tiered Warm Pool.
+     - **📱 8GB RAM + Extended Swap chuẩn Vivo V60 Lite (1.0x):** `2 Heavy + 2 Light (2/2)` | Tiered Warm Pool.
      - **📱 12GB RAM (1.5x):** `3 Heavy + 3 Light (3/3)` | Multi-Warm Pool.
      - **📱 16GB+ RAM (2.0x):** `4 Heavy + 4 Light (4/4)` | Aggressive Full-Pool.
-  3. **🖥️ Chế độ PC (PC Unchained Mode):** Tự động phát hiện khi chạy ngoài môi trường Termux/Android (chạy trên PC Desktop/Laptop RAM 16GB-64GB) -> Tự động vô hiệu hóa các cầu nối đặc thù của Termux (`termux-bridge.js`) để không báo lỗi, mở khóa giới hạn lên **`6 Heavy + 6 Light (6/6)`** và giao diện Widescreen đa cột.
-  4. Thêm thanh trượt **Manual Override** trong Settings và chip hiển thị RAM thời gian thực trên Header.
+     - **🖥️ Desktop PC Unchained Mode:** Tự mở khóa **`6 Heavy + 6 Light (6/6)`** khi phát hiện `IS_DESKTOP_PC`.
+  3. **Anti-Conflict Guard (Giảm tải mềm):** Khi RAM trống tụt thấp, chỉ xả các worker đang rảnh trong Warm Pool và hạn chế nhận tác vụ mới; **TUYỆT ĐỐI KHÔNG kill Agent đang chạy dở**. Thêm nút Manual Override trong Settings & chip RAM trên Header.
 
 ---
 
-## 🏅 PHASE 4 (Ưu tiên #4 - Trùm cuối Auth): Web-based Login & Multi-Account Hot-Swap
-- **Học tập & Nâng cấp từ repo `RadnusD/Antigravity-for-Android`:** Giải quyết triệt để nỗi đau phải copy link OAuth thủ công từ màn hình đen Termux.
+## 🥉 PHASE 3: Event-Driven Quota Tracking & Smart Fallback
+- **Mục tiêu:** Giám sát hạn mức thực tế mà không gây spam lệnh CLI tốn CPU/Pin.
 - **Công việc cụ thể:**
-  1. **Cầu nối `xdg-open` & SSE OAuth Interceptor:** Tạo wrapper cho `xdg-open` trong Ubuntu trỏ về `termux-open-url` (trên Android) đồng thời bắn link OAuth qua SSE lên thẳng Web UI để tự động bật Popup/Tab đăng nhập Google chỉ với 1 chạm.
-  2. **Web Callback Input:** Ô nhập mã Auth Code / Callback URL trực tiếp trên giao diện Web để bơm (`pipe stdin`) thẳng vào tiến trình CLI dưới nền.
-  3. **Multi-Account Hot-Swap (Đổi nóng đa tài khoản):** Lưu trữ nhiều profile phiên đăng nhập. Khi tài khoản chính hết Quota (khóa 150h), bấm 1 nút trên Web UI để tráo sang tài khoản phụ và tự động `re-warm` lại worker chạy tiếp ngay lập tức mà không đứt mạch hội thoại.
+  1. **Đồng bộ `/usage` theo sự kiện (Anti-Spam):** Chỉ gọi đồng bộ Quota từ Antigravity CLI tại 4 thời điểm: Lúc khởi động server, ngay sau khi Agent trả lời xong, sau khi đổi tài khoản (Phase 4), hoặc khi người dùng bấm nút Refresh.
+  2. **Hiển thị 2 bể độc lập:** Hiển thị % còn lại của **Unified Gemini Pool** (dùng chung toàn bộ họ Gemini) và **Third-Party Pool** (bể riêng của Claude/GPT-OSS) cho chu kỳ `5-Hour` và `Weekly`.
+  3. **Frontend Live Countdown:** Bắt chuỗi `Resets in ...` lưu timestamp vào `storage.js` để UI tự đếm ngược bằng JS (tốn 0% mạng, ẩn tab tự pause).
+  4. **Smart Fallback:** Cảnh báo khi bể Gemini < 10%. Khi chạm đáy 0%, tự động gợi ý chuyển sang bể **Claude Sonnet** / **GGAI API** dự phòng hoặc kích hoạt nút Đổi tài khoản (Phase 4) để hoàn tất bước cuối.
 
 ---
 
-## 🛡️ PHASE 5 (Ưu tiên #5 - Tinh hoa học tập từ các Repo khác): Security & Remote DX
-- **Tổng hợp những tính năng hay nhất từ các repo `AvenalJ`, `the-future-company/ag2r`, `wallentx`:**
-  1. **Web PIN Lock & QR LAN Connect (Học từ `AvenalJ` & `ag2r`):** Khi người dùng mở cổng truy cập qua mạng Wi-Fi/LAN (ví dụ dùng PC truy cập vào Pocket AGY đang chạy trên điện thoại hoặc ngược lại), hiển thị mã QR Code kết nối nhanh kèm màn hình khóa **Mã PIN 4-6 số** để bảo vệ Web UI.
-  2. **Android WakeLock & Battery Guard Toggle (Tối ưu cho `wallentx` / Termux):** Thêm nút gạt ngay trên Web UI để bật/tắt `termux-wake-lock`, giữ cho Android không bao giờ đóng băng tiến trình Ubuntu khi người dùng tắt màn hình điện thoại lúc Agent đang chạy tác vụ dài (như chạy E2E test 1 tiếng).
-  3. **PWA Instant Auto-Boot & On-Demand Wake-up (Mở PWA tự động bật Server):**
-     - **Service Worker Offline Interceptor (`public/sw.js`):** Khi mở PWA mà `server.js` chưa chạy, `sw.js` chặn lỗi mất kết nối, hiển thị màn hình *"⚡ Đang khởi động Pocket AGY Server..."* kèm vòng lặp tự động ping `/health` mỗi 500ms.
-     - **Android Intent & Termux Auto-Start Hook:** Từ màn hình chờ của `sw.js`, tự động kích hoạt Android Intent (`intent://...package=com.termux`) gọi Termux thức dậy. Đi kèm script cài đặt 1-lần vào `~/.bashrc` của Termux để tự động kiểm tra, khởi chạy ngầm `server.js` trong Ubuntu và tự chuyển tiêu điểm (focus) quay lại giao diện PWA ngay khi server sẵn sàng.
-     - **Supervisor Deep-Sleep (`lib/supervisor.js`):** Tự động giải phóng Warm Pool về chế độ ngủ đông (0% CPU) khi PWA đóng lâu và đánh thức tức thì ngay khi mở lại PWA.
+## 🏅 PHASE 4: Cross-Platform Web Login & Atomic Multi-Account Hot-Swap
+- **Mục tiêu:** Đăng nhập và đổi tài khoản hoàn toàn trên Web UI, hoạt động thống nhất trên cả Mobile và PC.
+- **Công việc cụ thể:**
+  1. **SSE OAuth Interceptor (Thay thế hack `xdg-open`):** `server.js` bắt trực tiếp URL OAuth từ luồng stdout của CLI và đẩy qua SSE lên Web UI để người dùng mở thẳng trang đăng nhập Google bằng 1 chạm (hoạt động 100% trên cả Android proot lẫn PC).
+  2. **Web Callback Input:** Ô nhập mã Auth Code / Callback URL trên Web UI để pipe trực tiếp vào `stdin` của tiến trình CLI.
+  3. **Atomic Multi-Account Hot-Swap (Chống lỗi dính Token cũ trong RAM):** Lưu nhiều profile tài khoản. Khi bấm đổi tài khoản trên Web UI, hệ thống BẮT BUỘC thực hiện theo trình tự nguyên tử:
+     - *(1) Tạm dừng hàng đợi -> (2) Xả sạch toàn bộ worker đang rảnh trong RAM (`flushWarmPool`) -> (3) Tráo thư mục/file credential sang profile mới -> (4) Re-warm lại worker mới -> (5) Gọi cập nhật lại bảng Quota (Phase 3).*
+
+---
+
+## 🛡️ PHASE 5: Seamless Termux DX (Shortcuts & PWA Auto-Boot) & LAN Security
+- **Mục tiêu:** Trải nghiệm 1 chạm như App Native và bảo mật khi mở cổng Wi-Fi LAN.
+- **Công việc cụ thể:**
+  1. **One-Click Termux Installer (`setup-termux.sh`):** Chạy ở môi trường Termux gốc (tự kiểm tra cảnh báo nếu chạy nhầm trong Ubuntu) để thực hiện cùng lúc:
+     - Cài đặt bộ 3 lệnh tắt dưới dạng file thực thi độc lập trong `$PREFIX/bin/` (nhanh hơn alias `.bashrc`):
+       - `ubu`: Đăng nhập Ubuntu (`proot-distro login ubuntu --shared-tmp`).
+       - `,web`: Kiểm tra nhanh Port/PID trong 1ms (tránh khởi động trùng proot), tự động nhảy vào dự án bật Pocket AGY Server (hỗ trợ cờ `--bg` chạy ngầm cho PWA).
+       - `,agy`: Chạy thẳng Antigravity CLI trong Ubuntu từ màn hình Termux (truyền tham số `"$@"`).
+     - Tự động bật `allow-external-apps = true` trong `~/.termux/termux.properties` để hỗ trợ Android Intent.
+  2. **Safe PWA Instant Auto-Boot (`public/sw.js` & `lib/supervisor.js`):**
+     - Tăng `CACHE_VERSION` lên `v1.2`. **TUYỆT ĐỐI bỏ qua (bypass)** mọi đường dẫn `/api/*`, `/events*`, `/health` và luồng SSE để không làm đứt kết nối chat.
+     - Khi mở PWA mà server tắt, `sw.js` chặn lỗi mất mạng, hiện giao diện chờ đẹp mắt tự ping `/health` mỗi 500ms, thử gọi Intent tới `,web --bg` kèm **nút bấm dự phòng 1 chạm *"⚡ BẬT SERVER NGAY"*** (chống chính sách chặn tự động mở app của Chrome Android 15).
+     - Thêm chế độ Deep-Sleep trong `lib/supervisor.js` (tự xả Warm Pool khi ẩn app lâu) và nút gạt `termux-wake-lock` trên UI (chỉ hiện khi `IS_TERMUX_ANDROID = true`).
+  3. **LAN-Only PIN Lock & Pure SVG QR Code:**
+     - Tạo màn hình khóa PIN 4-6 số + mã QR kết nối nhanh (vẽ bằng SVG thuần, không cài thư viện ngoài).
+     - **Anti-Conflict với Test:** Mặc định **tự động bỏ qua khóa PIN với truy cập `127.0.0.1` (Localhost)** để người dùng mở trên chính điện thoại được tức thì và bộ test `tests/verify-e2e.js` vẫn đạt 100% Pass; chỉ bật tường PIN khi có máy khác truy cập qua địa chỉ mạng LAN Wi-Fi.

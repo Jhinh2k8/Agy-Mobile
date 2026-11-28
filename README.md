@@ -23,11 +23,11 @@ Sau đó mở trình duyệt trên điện thoại và truy cập vào cổng Lo
 ## 📜 Giấy phép (License)
 Chia sẻ **Miễn phí cho cộng đồng (Non-Commercial)**. Vui lòng không sử dụng cho mục đích thương mại và giữ nguyên tên tác giả **Jhinh2k8**.
 
-## 🗺️ Lộ trình cập nhật (Roadmap v1.2 - 5 Phases)
-> Chi tiết kiến trúc kỹ thuật xem tại file [ROADMAP_v1.2.md](./ROADMAP_v1.2.md)
+## 🗺️ Lộ trình cập nhật (Roadmap v1.2 - 5 Phases tối ưu & chống xung đột)
+> Chi tiết kiến trúc kỹ thuật và các lớp bảo vệ chống xung đột xem tại [ROADMAP_v1.2.md](./ROADMAP_v1.2.md)
 
-- [ ] **Phase 1 - Gemini 4 Migration & Dual-Engine:** Cập nhật bộ phân tầng model lên thế hệ Gemini 4 (`hydrogen`, `carbon`, `neon`, `argon`) trên Antigravity CLI kết hợp giữ tương thích `gemini-3.8-flash` cho luồng Google AI Studio (GGAI).
-- [ ] **Phase 2 - Unified Quota Tracking & Smart Fallback:** Đồng bộ `/usage` hiển thị % hạn mức bể Unified Gemini & bể Claude/Third-Party, đồng hồ đếm ngược thời gian hồi (5h / Weekly) trên Header và cơ chế cứu hộ khi cạn Quota giữa chừng.
-- [ ] **Phase 3 - Dynamic RAM Scanner & PC Unchained Mode:** Lấy **Vivo V60 Lite (8GB/256GB)** chạy `2 Heavy + 2 Light (2/2)` làm mốc chuẩn (1.0x) để tự động co giãn Slot cho máy 4GB/6GB/8GB/12GB/16GB, đồng thời hỗ trợ chế độ chạy trực tiếp trên **PC/Desktop** (mở khóa `6/6 slots`).
-- [ ] **Phase 4 - Web-based Login & Multi-Account Hot-Swap:** Bắc cầu `xdg-open` / SSE giúp đăng nhập OAuth trực tiếp trên trình duyệt Web và đổi nóng nhiều tài khoản 1-click khi hết Quota mà không cần đụng vào màn hình Termux.
-- [ ] **Phase 5 - Remote LAN Security & Termux WakeLock:** Hỗ trợ khóa mã PIN bảo mật Web UI, quét QR kết nối chéo giữa Điện thoại <-> PC qua Wi-Fi và nút bật/tắt `termux-wake-lock` chống ngủ đông khi tắt màn hình.
+- [ ] **Phase 1 - Gemini 4 & Cross-Platform Core:** Lên đời hệ thống model Gemini 4 (`hydrogen`, `carbon`, `neon`, `argon`), giữ tương thích kép GGAI (`gemini-3.8-flash`) và tự nhận diện môi trường Mobile (Termux) vs PC Desktop.
+- [ ] **Phase 2 - Dynamic RAM/Swap Scanner & PC Mode:** Lấy **Vivo V60 Lite (8GB/256GB)** chạy `2/2` làm mốc gốc (1.0x), tự co giãn Slot từ 4GB (`1/1`) đến 16GB (`4/4`) và chế độ PC (`6/6`) với cơ chế giảm tải mềm không kill Agent đang chạy.
+- [ ] **Phase 3 - Event-Driven Quota Tracking:** Đồng bộ `/usage` theo sự kiện (chống spam CLI), hiển thị 2 bể Unified Gemini & Claude/Third-Party, đồng hồ đếm ngược trên Header và Smart Fallback khi cạn Quota.
+- [ ] **Phase 4 - Web Login & Atomic Hot-Swap:** Đăng nhập OAuth trực tiếp trên Web UI qua SSE (chạy được cả Mobile & PC) và đổi nóng tài khoản nguyên tử (tự xả Warm Pool cũ chống dính token).
+- [ ] **Phase 5 - Termux 1-Click DX & LAN Security:** Cài bộ 3 lệnh tắt tốc độ cao `$PREFIX/bin/{ubu,,web,,agy}`, mở PWA tự bật server (an toàn với SSE & Android 15), nút WakeLock và khóa mã PIN + QR Code riêng cho mạng LAN.
