@@ -9,3 +9,10 @@ node_modules/
 data/
 .agy-uploads/
 
+
+.env*
+*.log
+*.sqlite
+*.db
+data/
+node_modules/
