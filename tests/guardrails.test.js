@@ -104,7 +104,7 @@ guard('2. Thứ tự LAN PIN Guard & Deep-Sleep trong HTTP router (server.js)', 
 
 // 3) Free model prompt priority & spinner-safe idle timeout
 guard('3. Prompt Subagent cho free/* & 120s idle timeout chống Braille spinner', () => {
-  const serverSrc = readText('server.js');
+  const serverSrc = readText('server.js') + '\n' + readText('lib/handlers-chat.js');
   assert.ok(
     !serverSrc.includes('prompt: displayPrompt || effectivePromptForAgy'),
     'server.js: Đang truyền ngược displayPrompt || effectivePromptForAgy cho free/* (sẽ mất System Prompt Subagent!)'
