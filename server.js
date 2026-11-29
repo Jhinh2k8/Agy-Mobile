@@ -332,161 +332,68 @@ if (!isTestMockMode()) {
   if (typeof bq.unref === 'function') bq.unref();
 }
 
-const createTurnStream = require('./lib/turn-stream');
-const {
-  initSseStream,
-  removeTurnSubscriber,
-  extractSessionIdFromPayload,
-  summarizeToolParamsServer,
-  upsertServerLog,
-  accumulateTurnStateOnServer,
-  persistCompletedTurnToTab,
-  emitTurnEvent,
-  subscribeToTurn,
-} = createTurnStream({
+const sharedCtx = {
   isShuttingDown: () => isServerShuttingDown,
-  SSE_HEARTBEAT_MS,
-  MAX_TURN_BUFFER_BYTES,
-  execRegistry,
-  tabsStore,
-  quickNotify,
-  taskNotify,
-  agentCoord,
-  extractContextUsageFromStep,
-  readLatestUsageFromTranscriptSync,
-});
+  SSE_HEARTBEAT_MS, MAX_TURN_BUFFER_BYTES, execRegistry, tabsStore, quickNotify,
+  taskNotify, agentCoord, extractContextUsageFromStep, readLatestUsageFromTranscriptSync, syncHardwareLimits,
+  freeTgpt, agyRunner, quotaTracker, getModelTier, isTestMockMode,
+  terminateChildProcess, fs, spawn, stripAnsi, sendJson,
+  readJsonBody, resolveAgyBin, buildChildEnv, subagentsStore, resolveSubagentExecutionProfile,
+  isSafeId, validateModelId, btwRamStore, crypto, COORD_CLI_PATH,
+  SLOT_LIMITS, attachmentsStore, TIER_HEAVY, TIER_LIGHT, tierLabel,
+  VALID_MODES, VALID_EFFORTS, BTW_TIMEOUT_MS, parseBtwCommand, resolveBtwExecutionConfig,
+  summarizeLiveTurnForBtw, buildBtwPrompt, ensureChatSandboxDir,
+};
+
+const createTurnStream = require('./lib/turn-stream');
+const turnStream = createTurnStream(sharedCtx);
+const {
+  initSseStream, removeTurnSubscriber, extractSessionIdFromPayload,
+  summarizeToolParamsServer, upsertServerLog, accumulateTurnStateOnServer,
+  persistCompletedTurnToTab, emitTurnEvent, subscribeToTurn,
+} = turnStream;
+Object.assign(sharedCtx, turnStream);
 
 const createWorkerLifecycle = require('./lib/worker-lifecycle');
+const workerLifecycle = createWorkerLifecycle(sharedCtx);
 const {
-  rewarmWorkerForSlot,
-  scheduleRewarmAfterStop,
-  stopSingleTurn,
-  stopBtwJobsMatching,
-  stopAllActiveExecutions,
-  runOneShotTurn,
-} = createWorkerLifecycle({
-  isShuttingDown: () => isServerShuttingDown,
-  syncHardwareLimits,
-  freeTgpt,
-  execRegistry,
-  tabsStore,
-  agyRunner,
-  quotaTracker,
-  getModelTier,
-  isTestMockMode,
-  terminateChildProcess,
-  emitTurnEvent,
-});
+  rewarmWorkerForSlot, scheduleRewarmAfterStop, stopSingleTurn,
+  stopBtwJobsMatching, stopAllActiveExecutions, runOneShotTurn,
+} = workerLifecycle;
+Object.assign(sharedCtx, workerLifecycle);
 
 const createModelsSubagentsHandlers = require('./lib/handlers-models-subagents');
+const modelsSubagentsHandlers = createModelsSubagentsHandlers(sharedCtx);
 const {
-  getAvailableModelsSnapshot,
-  fetchModelsFromCli,
-  handleGetModels,
-  handlePostCustomModel,
-  handleDeleteCustomModel,
-  handlePostSubagent,
+  getAvailableModelsSnapshot, fetchModelsFromCli, handleGetModels,
+  handlePostCustomModel, handleDeleteCustomModel, handlePostSubagent,
   handleDeleteSubagent,
-} = createModelsSubagentsHandlers({
-  fs, path, crypto, spawn, freeTgpt,
-  getModelTier, tierLabel, isTestMockMode,
-  VALID_MODES, VALID_EFFORTS, isSafeId, validateModelId,
-  resolveModelAndThinking, stripAnsi, terminateChildProcess,
-  DATA_DIR, CHAT_SANDBOX_DIR, AGY_BIN_PATH, LOCAL_BIN_DIR,
-  sendJson, readJsonBody, resolveAgyBin, buildChildEnv,
-  execRegistry, tabsStore, subagentsStore, agyRunner, uiManager,
-  ensureChatSandboxDir, resolveSubagentExecutionProfile,
-  stopSingleTurn, stopBtwJobsMatching,
-});
+} = modelsSubagentsHandlers;
+Object.assign(sharedCtx, modelsSubagentsHandlers);
 
 const createTabsHandlers = require('./lib/handlers-tabs');
+const tabsHandlers = createTabsHandlers(sharedCtx);
 const {
-  serializeTurnSummary,
-  handleGetTabs,
-  handlePostCreateTab,
-  handlePatchTab,
-  handlePostImportTab,
-  handlePostSwitchBranch,
-  handlePostForkTab,
-  handleDeleteTab,
-} = createTabsHandlers({
-  fs, path, crypto, freeTgpt,
-  HOST, PORT, DATA_DIR, CHAT_SANDBOX_DIR, SERVER_BOOT_ID,
-  TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel, isTestMockMode,
-  APP_VERSION, APP_VERSION_LABEL, VALID_MODES, VALID_EFFORTS,
-  ensureDirSync, isSafeId, flushAllWrites,
-  extractContextUsageFromStep, readLatestUsageFromTranscriptSync,
-  validateModelId, resolveModelAndThinking, stripAnsi, terminateChildProcess,
-  sendJson, readJsonBody, resolveAgyBin, buildChildEnv,
-  execRegistry, tabsStore, subagentsStore, attachmentsStore,
-  quickNotify, taskNotify, clipboardManager, btwRamStore,
-  uiManager, agyRunner, agentCoord, quotaTracker, accountManager, lanSecurity,
-  ensureChatSandboxDir, getAvailableModelsSnapshot, fetchModelsFromCli,
-  resolveSubagentExecutionProfile, syncHardwareLimits, rewarmWorkerForSlot,
-  scheduleRewarmAfterStop, stopSingleTurn, stopBtwJobsMatching, stopAllActiveExecutions,
-});
+  serializeTurnSummary, handleGetTabs, handlePostCreateTab,
+  handlePatchTab, handlePostImportTab, handlePostSwitchBranch,
+  handlePostForkTab, handleDeleteTab,
+} = tabsHandlers;
+Object.assign(sharedCtx, tabsHandlers);
 
 const createChatHandlers = require('./lib/handlers-chat');
+const chatHandlers = createChatHandlers(sharedCtx);
 const {
-  handleGetTurnStatus,
-  handleGetTurnStream,
-  handlePostChat,
+  handleGetTurnStatus, handleGetTurnStream, handlePostChat,
   handlePostStop,
-} = createChatHandlers({
-  sendJson,
-  readJsonBody,
-  emitTurnEvent,
-  subscribeToTurn,
-  resolveSubagentExecutionProfile,
-  scheduleRewarmAfterStop,
-  stopSingleTurn,
-  runOneShotTurn,
-  freeTgpt,
-  fs,
-  crypto,
-  COORD_CLI_PATH,
-  SLOT_LIMITS,
-  execRegistry,
-  tabsStore,
-  subagentsStore,
-  attachmentsStore,
-  agyRunner,
-  agentCoord,
-  TIER_HEAVY,
-  TIER_LIGHT,
-  getModelTier,
-  tierLabel,
-  VALID_MODES,
-  VALID_EFFORTS,
-  validateModelId,
-  serializeTurnSummary,
-});
+} = chatHandlers;
+Object.assign(sharedCtx, chatHandlers);
 
 const createBtwHandlers = require('./lib/handlers-btw');
+const btwHandlers = createBtwHandlers(sharedCtx);
 const {
-  handleGetBtw,
-  handleDeleteBtw,
-  handlePostBtwStop,
+  handleGetBtw, handleDeleteBtw, handlePostBtwStop,
   handlePostBtw,
-} = createBtwHandlers({
-  fs, path, crypto, spawn, freeTgpt,
-  HOST, PORT, DATA_DIR, CHAT_SANDBOX_DIR, AGY_BIN_PATH, LOCAL_BIN_DIR,
-  SERVER_BOOT_ID, MAX_TURN_BUFFER_BYTES, SSE_HEARTBEAT_MS, BTW_TIMEOUT_MS, SLOT_LIMITS,
-  TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel, isTestMockMode,
-  VALID_MODES, VALID_EFFORTS, ensureDirSync, isSafeId, validateModelId,
-  resolveModelAndThinking, stripAnsi, terminateChildProcess,
-  parseBtwCommand, resolveBtwExecutionConfig, summarizeLiveTurnForBtw, buildBtwPrompt,
-  sendJson, readJsonBody, resolveAgyBin, buildChildEnv,
-  initSseStream, extractSessionIdFromPayload, summarizeToolParamsServer,
-  upsertServerLog, emitTurnEvent, subscribeToTurn,
-  execRegistry, tabsStore, subagentsStore, attachmentsStore,
-  quickNotify, taskNotify, clipboardManager, btwRamStore,
-  uiManager, agyRunner, agentCoord, quotaTracker, accountManager, lanSecurity,
-  ensureChatSandboxDir, getAvailableModelsSnapshot, fetchModelsFromCli,
-  resolveSubagentExecutionProfile, syncHardwareLimits, rewarmWorkerForSlot,
-  scheduleRewarmAfterStop, stopSingleTurn, stopBtwJobsMatching,
-  stopAllActiveExecutions, runOneShotTurn, serializeTurnSummary,
-});
+} = btwHandlers;
 
 async function handlePostReset(req, res) {
   const body = await readJsonBody(req).catch(() => ({}));
