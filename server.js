@@ -798,6 +798,7 @@ function resolveSubagentExecutionProfile(subagent, { fallbackCwd, tabModel = 'Au
 }
 
 function rewarmWorkerForSlot({ tabId, subagentHandle, cwd, model, mode, effort, disableSlashCommands = false }) {
+  if (freeTgpt.isFreeModel(model)) return false;
   const tabMeta = tabsStore.getTabMeta(tabId);
   if (!tabMeta) return false;
   if (execRegistry.isTabBusy(tabId)) return false;
