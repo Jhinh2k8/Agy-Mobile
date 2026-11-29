@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <title>Pocket AGY v1.1</title>
+  <title>Pocket AGY v1.2</title>
   <link rel="stylesheet" href="/app.css" />
   <link rel="stylesheet" href="/features.css" />
   <link rel="stylesheet" id="serverActiveSkinLink" href="/api/ui/active.css" />
@@ -23,6 +23,7 @@
     }
   </script>
   <script src="/marked.min.js" defer></script>
+  <script src="/i18n.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/ui-customizer.js" defer></script>
 </head>
@@ -46,16 +47,13 @@
               <div class="brand-text">
                 <div class="brand-title-row">
                   <span class="brand-title">Pocket AGY</span>
-                  <span class="version-pill" id="appVersionBadge">v1.1</span>
+                  <span class="version-pill" id="appVersionBadge">v1.2</span>
                   <span class="session-pill" id="sessionBadge">Phiên mới</span>
                 </div>
               </div>
             </div>
             <div class="header-actions">
-      <select id="langSelect" class="select-sm" style="max-width:74px;padding:2px 4px;font-size:11px;" title="Language"><option value="vi">🇻🇳 VI</option><option value="en">🇺🇸 EN</option><option value="zh">🇨🇳 ZH</option><option value="ja">🇯🇵 JA</option><option value="es">🇪🇸 ES</option><option value="ru">🇷🇺 RU</option></select>
-      <span class="slot-pill" id="quotaChipBadge" title="Unified Gemini &amp; Third-Party Quota">🔋 G:--% | C:--%</span>
-      <span class="slot-pill" id="ramChipBadge" title="RAM / Slots">🧠 --G (2/2)</span>
-              <button type="button" class="btn btn-new-session header-new-btn" id="newSessionTopBtn" title="Làm mới phiên của Tab hiện tại">
+      <button type="button" class="btn btn-new-session header-new-btn" id="newSessionTopBtn" title="Làm mới phiên của Tab hiện tại">
                 + Mới
               </button>
               <div class="header-tool-dock" role="toolbar" aria-label="Công cụ nhanh">
@@ -227,7 +225,15 @@
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <!-- [CARBON-CHECK: P2-ui] Dynamic RAM/Swap & Manual Slot Override -->
             <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
-              <!-- [CARBON-CHECK: P3-ui] 2-Pool Quota Tracker, Live Countdown & Smart Fallback -->
+              <!-- [CARBON-CHECK: P2-P3-P5-header-bar] Compact Status & Language Bar inside Settings -->
+            <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="slot-pill" id="quotaChipBadge" title="Quota">🔋 G:--% | C:--%</span>
+                <span class="slot-pill" id="ramChipBadge" title="RAM / Slots">🧠 --G (2/2)</span>
+              </div>
+              <select id="langSelect" class="select-sm" style="max-width:72px;padding:2px 6px;font-size:12px;" title="Language"><option value="vi">VI</option><option value="en">EN</option><option value="zh">ZH</option><option value="ja">JA</option><option value="es">ES</option><option value="ru">RU</option></select>
+            </div>
+            <!-- [CARBON-CHECK: P3-ui] 2-Pool Quota Tracker, Live Countdown & Smart Fallback -->
             <div style="width:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span id="quotaGeminiText">🔋 Gemini Pool (4-*): 5h --% | Week --%</span>
@@ -342,7 +348,7 @@
   <!-- [CARBON-CHECK: P5-pwa-autoboot] PWA Instant Auto-Boot Banner when server is offline -->
   <div id="pwaBootBanner" style="display:none;padding:10px 14px;background:rgba(239,68,68,0.18);border-bottom:1px solid rgba(239,68,68,0.45);align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
     <span style="font-size:13px;color:#fca5a5;">⚠️ Server Termux đang tắt hoặc ngủ đông</span>
-    <a id="pwaAutoBootBtn" href="intent:#Intent;component=com.termux/.app.RunCommandService;S.com.termux.RUN_COMMAND_PATH=/data/data/com.termux/files/usr/bin/,web;S.com.termux.RUN_COMMAND_ARGUMENTS=--bg;end" class="btn-xs" style="background:#10b981;color:#fff;font-weight:700;padding:6px 12px;text-decoration:none;border-radius:6px;">⚡ BẬT SERVER NGAY (1 CHẠM)</a>
+    <a id="pwaAutoBootBtn" href="intent:#Intent;package=com.termux;end" title="Mở Termux để chạy ,web --bg (hoặc ghim shortcut Termux:Widget)" class="btn-xs" style="background:#10b981;color:#fff;font-weight:700;padding:6px 12px;text-decoration:none;border-radius:6px;">⚡ BẬT SERVER NGAY (1 CHẠM)</a>
   </div>
 
     <!-- Khung chat chính -->

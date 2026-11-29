@@ -5254,15 +5254,92 @@
 
   // [CARBON-CHECK: P5-lan-ui] LAN-Only PIN Lock & Pure SVG QR UI
   let lanState = null;
+  let lanLockOverlayEl = null;
+  function ensureLanLockOverlay(show) {
+    if (!show) {
+      if (lanLockOverlayEl) { lanLockOverlayEl.remove(); lanLockOverlayEl = null; }
+      return;
+    }
+    if (lanLockOverlayEl) return;
+    const ov = document.createElement('div');
+    lanLockOverlayEl = ov;
+    ov.dataset.lanLock = '1';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(10,14,24,0.94);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;';
+    const card = document.createElement('div');
+    card.style.cssText = 'width:100%;max-width:340px;background:#111827;border:1px solid rgba(148,163,184,0.28);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px;color:#e2e8f0;';
+    const h = document.createElement('div');
+    h.style.cssText = 'font-size:15px;font-weight:700;';
+    h.textContent = '🔐 Pocket AGY — Khóa PIN LAN';
+    const p = document.createElement('div');
+    p.style.cssText = 'font-size:12px;color:#94a3b8;';
+    p.textContent = 'Thiết bị truy cập qua mạng LAN cần nhập mã PIN để mở khóa.';
+    const inp = document.createElement('input');
+    inp.type = 'password';
+    inp.inputMode = 'numeric';
+    inp.placeholder = 'Nhập mã PIN (4-16 ký tự)';
+    inp.style.cssText = 'padding:10px 12px;border-radius:8px;border:1px solid rgba(148,163,184,0.35);background:#0f172a;color:#f8fafc;font-size:14px;';
+    const err = document.createElement('div');
+    err.style.cssText = 'font-size:12px;color:#f87171;min-height:16px;';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '🔓 Mở khóa';
+    btn.style.cssText = 'padding:10px 12px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:600;cursor:pointer;';
+    const submit = async () => {
+      const pin = inp.value.trim();
+      if (!pin) { err.textContent = 'Vui lòng nhập PIN.'; return; }
+      btn.disabled = true;
+      err.textContent = '';
+      try {
+        const r = await fetch('/api/lan/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { err.textContent = d.error || 'Mã PIN không đúng.'; btn.disabled = false; return; }
+        ov.remove();
+        lanLockOverlayEl = null;
+        window.location.reload();
+      } catch {
+        err.textContent = 'Không thể kết nối server.';
+        btn.disabled = false;
+      }
+    };
+    btn.addEventListener('click', submit);
+    inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') submit(); });
+    card.append(h, p, inp, err, btn);
+    ov.appendChild(card);
+    document.body.appendChild(ov);
+    inp.focus();
+  }
   function renderLanUi(d) {
     if (!d) return;
     lanState = d;
+    const needAuth = Boolean(d.pinEnabled && !d.isLocal && !d.authenticated);
+    ensureLanLockOverlay(needAuth);
     const url = (d.lanUrls && d.lanUrls[0]) || 'http://127.0.0.1:3000';
     if (els.lanSecurityStatusText) {
-      els.lanSecurityStatusText.textContent = `📡 LAN (${url}): ${d.pinEnabled ? '🔐 Đã khóa PIN' : 'Đang mở (Bypass 127.0.0.1)'}`;
+      els.lanSecurityStatusText.textContent = `📡 LAN (${url}): ${d.pinEnabled ? (needAuth ? '🔐 Cần nhập PIN' : '🔐 Đã khóa PIN') : 'Đang mở (Bypass 127.0.0.1)'}`;
+    }
+    if (els.saveLanPinBtn) {
+      els.saveLanPinBtn.textContent = needAuth ? '🔓 Mở khóa PIN' : '💾 Lưu PIN';
+    }
+    if (els.disableLanPinBtn) {
+      els.disableLanPinBtn.style.display = needAuth ? 'none' : '';
     }
     if (els.lanQrBox && d.qrSvg) {
-      els.lanQrBox.innerHTML = `${d.qrSvg}<div style="font-size:12px;"><div><b>Quét kết nối LAN:</b></div><div style="color:#38bdf8;word-break:break-all;">${url}</div></div>`;
+      els.lanQrBox.innerHTML = d.qrSvg;
+      const info = document.createElement('div');
+      info.style.fontSize = '12px';
+      const title = document.createElement('div');
+      const b = document.createElement('b');
+      b.textContent = 'Quét kết nối LAN:';
+      title.appendChild(b);
+      const urlDiv = document.createElement('div');
+      urlDiv.style.cssText = 'color:#38bdf8;word-break:break-all;';
+      urlDiv.textContent = url;
+      info.append(title, urlDiv);
+      els.lanQrBox.appendChild(info);
     }
   }
   async function fetchLanStatus() {
@@ -5279,22 +5356,26 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(isVerify ? { pin } : { enabled: true, pin }),
       });
-      const d = await r.json();
-      if (!r.ok) { window.alert(d.error || 'Lỗi PIN LAN'); return; }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { (typeof showToast === 'function' ? showToast : window.alert)(d.error || 'Lỗi PIN LAN'); return; }
       if (els.lanPinInput) els.lanPinInput.value = '';
+      if (isVerify) { window.location.reload(); return; }
       renderLanUi(d);
+      if (typeof showToast === 'function') showToast('Đã lưu mã PIN LAN');
     } catch {}
   });
   if (els.disableLanPinBtn) els.disableLanPinBtn.addEventListener('click', async () => {
     try {
       const r = await fetch('/api/lan/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
-      if (r.ok) renderLanUi(await r.json());
+      if (r.ok) { renderLanUi(await r.json()); if (typeof showToast === 'function') showToast('Đã tắt khóa PIN LAN'); }
     } catch {}
   });
   fetchLanStatus();
 
-  // [CARBON-CHECK: P5-pwa-wakelock-ui] 500ms /health PWA Auto-Boot & Termux Wake-Lock toggle
+  // [CARBON-CHECK: P5-pwa-wakelock-ui] /health PWA Auto-Boot & Termux Wake-Lock toggle
   let wakeLockOn = false;
+  let pwaBootPollIv = null;
+  let pwaBootPollStop = null;
   function renderWakeLockUi(d) {
     if (!d) return;
     if (d.isTermux === false && els.wakeLockRow) { els.wakeLockRow.style.display = 'none'; return; }
@@ -5312,7 +5393,7 @@
   async function checkPwaHealth() {
     if (document.hidden) return;
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 500);
+    const t = setTimeout(() => ctrl.abort(), 1800);
     try {
       const r = await fetch('/health', { signal: ctrl.signal, cache: 'no-store' });
       clearTimeout(t);
@@ -5323,50 +5404,190 @@
     }
   }
   if (els.pwaAutoBootBtn) els.pwaAutoBootBtn.addEventListener('click', () => {
-    const iv = setInterval(async () => { await checkPwaHealth(); if (els.pwaBootBanner && els.pwaBootBanner.style.display === 'none') { clearInterval(iv); window.location.reload(); } }, 1200);
-    setTimeout(() => clearInterval(iv), 15000);
+    if (pwaBootPollIv) { clearInterval(pwaBootPollIv); pwaBootPollIv = null; }
+    if (pwaBootPollStop) { clearTimeout(pwaBootPollStop); pwaBootPollStop = null; }
+    pwaBootPollIv = setInterval(async () => {
+      await checkPwaHealth();
+      if (els.pwaBootBanner && els.pwaBootBanner.style.display === 'none') {
+        clearInterval(pwaBootPollIv);
+        pwaBootPollIv = null;
+        window.location.reload();
+      }
+    }, 1200);
+    pwaBootPollStop = setTimeout(() => {
+      if (pwaBootPollIv) { clearInterval(pwaBootPollIv); pwaBootPollIv = null; }
+      pwaBootPollStop = null;
+    }, 20000);
   });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPwaHealth(); });
   syncWakeLock(false);
   checkPwaHealth();
 
   // [CARBON-CHECK: P4-ui] Multi-Account Hot-Swap & Web OAuth UI
+  let activeAccountId = '';
+  let oauthEventSource = null;
+  let oauthPollTimer = null;
+
+  function stopOAuthWatch() {
+    if (oauthEventSource) { try { oauthEventSource.close(); } catch {} oauthEventSource = null; }
+    if (oauthPollTimer) { clearTimeout(oauthPollTimer); oauthPollTimer = null; }
+  }
+
+  function updateOAuthUrlBtn(authUrl) {
+    if (!els.openOAuthUrlBtn) return;
+    if (authUrl) {
+      els.openOAuthUrlBtn.href = authUrl;
+      els.openOAuthUrlBtn.style.pointerEvents = '';
+      els.openOAuthUrlBtn.style.opacity = '1';
+      els.openOAuthUrlBtn.textContent = '🌐 Mở Link Google OAuth';
+    } else {
+      els.openOAuthUrlBtn.href = '#';
+      els.openOAuthUrlBtn.style.pointerEvents = 'none';
+      els.openOAuthUrlBtn.style.opacity = '0.6';
+      els.openOAuthUrlBtn.textContent = '⏳ Đang chờ link OAuth...';
+    }
+  }
+
+  function startOAuthWatch() {
+    if (oauthEventSource) return;
+    if (typeof EventSource === 'function') {
+      try {
+        const es = new EventSource('/api/accounts/oauth/stream');
+        oauthEventSource = es;
+        es.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === 'oauth_status' && msg.oauth) {
+              if (msg.oauth.authUrl) updateOAuthUrlBtn(msg.oauth.authUrl);
+              if (!msg.oauth.running) { stopOAuthWatch(); fetchAccountsStatus(); }
+            } else if (msg.type === 'oauth_url' && msg.url) {
+              updateOAuthUrlBtn(msg.url);
+            } else if (msg.type === 'oauth_done') {
+              stopOAuthWatch();
+              fetchAccountsStatus();
+              fetchQuotaStatus(true);
+              if (typeof showToast === 'function') {
+                showToast(msg.code === 0 ? '✅ Đăng nhập OAuth thành công!' : '⚠️ Phiên OAuth đã kết thúc');
+              }
+            } else if (msg.type === 'oauth_error') {
+              stopOAuthWatch();
+              if (typeof showToast === 'function') showToast('Lỗi OAuth: ' + (msg.error || 'không rõ'));
+            }
+          } catch {}
+        };
+        es.onerror = () => {
+          if (oauthEventSource === es) { try { es.close(); } catch {} oauthEventSource = null; }
+          scheduleOAuthPoll(0);
+        };
+        return;
+      } catch {}
+    }
+    scheduleOAuthPoll(0);
+  }
+
+  function scheduleOAuthPoll(attempt) {
+    if (oauthPollTimer) clearTimeout(oauthPollTimer);
+    if (attempt >= 15) return;
+    oauthPollTimer = setTimeout(async () => {
+      try {
+        const r = await fetch('/api/accounts', { cache: 'no-store' });
+        if (r.ok) {
+          const d = await r.json();
+          renderAccountsUi(d);
+          if (d && d.oauth && d.oauth.running && !d.oauth.authUrl) {
+            scheduleOAuthPoll(attempt + 1);
+          }
+        }
+      } catch {}
+    }, 2000);
+  }
+
   function renderAccountsUi(d) {
     if (!d || !Array.isArray(d.profiles)) return;
     if (els.accountSelect) {
-      els.accountSelect.innerHTML = d.profiles.map((p) => `<option value="${p.id}">${p.label}${p.hasCredentials ? ' ✓' : ' (Chưa login)'}</option>`).join('');
-      if (d.activeProfileId) els.accountSelect.value = d.activeProfileId;
+      els.accountSelect.innerHTML = '';
+      for (const p of d.profiles) {
+        const opt = document.createElement('option');
+        opt.value = String(p.id || '');
+        opt.textContent = `${p.label || p.id}${p.hasCredentials ? ' ✓' : ' (Chưa login)'}`;
+        els.accountSelect.appendChild(opt);
+      }
+      if (d.activeProfileId) {
+        activeAccountId = d.activeProfileId;
+        els.accountSelect.value = d.activeProfileId;
+      }
     }
     if (els.oauthFlowBox && d.oauth) {
-      els.oauthFlowBox.style.display = d.oauth.running ? 'flex' : 'none';
-      if (els.openOAuthUrlBtn && d.oauth.authUrl) els.openOAuthUrlBtn.href = d.oauth.authUrl;
+      const running = Boolean(d.oauth.running);
+      els.oauthFlowBox.style.display = running ? 'flex' : 'none';
+      updateOAuthUrlBtn(running ? d.oauth.authUrl : '');
+      if (running) startOAuthWatch();
+      else stopOAuthWatch();
     }
   }
+
   async function fetchAccountsStatus() {
     try { const r = await fetch('/api/accounts', { cache: 'no-store' }); if (r.ok) renderAccountsUi(await r.json()); } catch {}
   }
+
   if (els.accountSelect) els.accountSelect.addEventListener('change', async () => {
+    const nextId = els.accountSelect.value;
     try {
-      const r = await fetch('/api/accounts/switch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profileId: els.accountSelect.value }) });
-      if (r.ok) { renderAccountsUi(await r.json()); fetchQuotaStatus(true); }
+      const r = await fetch('/api/accounts/switch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profileId: nextId }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        if (activeAccountId) els.accountSelect.value = activeAccountId;
+        if (typeof showToast === 'function') showToast(d.error || 'Không thể đổi tài khoản lúc này');
+        return;
+      }
+      renderAccountsUi(d);
+      fetchQuotaStatus(true);
+      if (typeof showToast === 'function') showToast('Đã chuyển tài khoản thành công');
+    } catch {
+      if (activeAccountId) els.accountSelect.value = activeAccountId;
+    }
+  });
+
+  if (els.createAccountBtn) els.createAccountBtn.addEventListener('click', async () => {
+    const lbl = window.prompt('Tên tài khoản mới (Lưu ý: Dùng Gmail độc lập ngoài Google Family Group):');
+    if (!lbl || !lbl.trim()) return;
+    try {
+      const r = await fetch('/api/accounts/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: lbl.trim() }) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { renderAccountsUi(d); if (typeof showToast === 'function') showToast('Đã tạo hồ sơ tài khoản mới'); }
+      else if (typeof showToast === 'function') showToast(d.error || 'Không thể tạo tài khoản');
     } catch {}
   });
-  if (els.addAccountBtn) els.addAccountBtn.addEventListener('click', async () => {
-    const lbl = window.prompt('Tên tài khoản mới (Lưu ý: Dùng Gmail độc lập ngoài Google Family Group):');
-    if (!lbl) return;
-    try { const r = await fetch('/api/accounts/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: lbl }) }); if (r.ok) renderAccountsUi(await r.json()); } catch {}
-  });
+
   if (els.startOAuthBtn) els.startOAuthBtn.addEventListener('click', async () => {
+    stopOAuthWatch();
+    updateOAuthUrlBtn('');
     try {
       const r = await fetch('/api/accounts/oauth/start', { method: 'POST' });
-      if (r.ok) { renderAccountsUi(await r.json()); if (els.oauthFlowBox) els.oauthFlowBox.style.display = 'flex'; setTimeout(fetchAccountsStatus, 1800); }
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        renderAccountsUi(d);
+        if (els.oauthFlowBox) els.oauthFlowBox.style.display = 'flex';
+        startOAuthWatch();
+      } else if (typeof showToast === 'function') {
+        showToast(d.error || 'Không thể khởi chạy OAuth');
+      }
     } catch {}
   });
+
   if (els.submitOAuthBtn) els.submitOAuthBtn.addEventListener('click', async () => {
     const val = els.oauthCallbackInput ? els.oauthCallbackInput.value.trim() : '';
     if (!val) return;
     try {
       const r = await fetch('/api/accounts/oauth/callback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codeOrUrl: val }) });
-      if (r.ok) { if (els.oauthCallbackInput) els.oauthCallbackInput.value = ''; setTimeout(() => { fetchAccountsStatus(); fetchQuotaStatus(true); }, 1200); }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) {
+        if (typeof showToast === 'function') showToast(d.error || 'Mã OAuth không hợp lệ');
+        return;
+      }
+      if (els.oauthCallbackInput) els.oauthCallbackInput.value = '';
+      if (typeof showToast === 'function') showToast('Đã gửi callback OAuth, đang xác nhận...');
+      setTimeout(() => { fetchAccountsStatus(); fetchQuotaStatus(true); }, 1500);
     } catch {}
   });
   fetchAccountsStatus();
@@ -5400,11 +5621,37 @@
       els.quotaFallbackBanner.textContent = q.fallbackSuggestion ? ('⚠️ ' + q.fallbackSuggestion.message) : '';
     }
   }
+  let quotaBootRetries = 0;
+  let quotaRetryTimer = null;
   async function fetchQuotaStatus(manual = false) {
+    if (manual) {
+      quotaBootRetries = 0;
+      if (quotaRetryTimer) { clearTimeout(quotaRetryTimer); quotaRetryTimer = null; }
+      if (els.refreshQuotaBtn) els.refreshQuotaBtn.disabled = true;
+    }
     try {
       const r = await fetch(manual ? '/api/quota/refresh' : '/api/quota', { method: manual ? 'POST' : 'GET', cache: 'no-store' });
-      if (r.ok) { const d = await r.json(); if (d && d.quota) { latestQuotaState = d.quota; renderQuotaUi(); } }
-    } catch {}
+      if (r.ok) {
+        const d = await r.json();
+        if (d && d.quota) {
+          latestQuotaState = d.quota;
+          renderQuotaUi();
+          if (d.quota.geminiMinPct !== null) {
+            quotaBootRetries = 0;
+            if (quotaRetryTimer) { clearTimeout(quotaRetryTimer); quotaRetryTimer = null; }
+          } else if (!manual && quotaBootRetries < 3) {
+            quotaBootRetries += 1;
+            if (quotaRetryTimer) clearTimeout(quotaRetryTimer);
+            quotaRetryTimer = setTimeout(() => {
+              quotaRetryTimer = null;
+              if (!document.hidden) fetchQuotaStatus(false);
+            }, 3800 * quotaBootRetries);
+          }
+        }
+      }
+    } catch {} finally {
+      if (manual && els.refreshQuotaBtn) els.refreshQuotaBtn.disabled = false;
+    }
   }
   if (els.refreshQuotaBtn) els.refreshQuotaBtn.addEventListener('click', () => fetchQuotaStatus(true));
   fetchQuotaStatus(false);

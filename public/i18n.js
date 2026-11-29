@@ -40,6 +40,7 @@
   }
   async function setLanguage(lang) {
     const { code, dict } = await loadLocale(lang);
+    document.documentElement.lang = code;
     try { localStorage.setItem('pocket_agy_lang', code); } catch {}
     const sel = document.getElementById('langSelect');
     if (sel && sel.value !== code) sel.value = code;

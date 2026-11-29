@@ -10,7 +10,7 @@ const zlib = require('node:zlib');
 const { spawn } = require('node:child_process');
 
 const supervisor = require('./lib/supervisor');
-const { TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel, HARDWARE_PROFILES, resolveHardwareProfile } = require('./lib/model-tier');
+const { TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel, HARDWARE_PROFILES, resolveHardwareProfile, isTestMockMode } = require('./lib/model-tier');
 const { createQuotaTracker } = require('./lib/quota-tracker');
 const { createAccountManager } = require('./lib/account-manager');
 const { createLanSecurityManager } = require('./lib/lan-security');
@@ -814,11 +814,10 @@ function syncHardwareLimits(forceOverride = null) {
   if (forceOverride !== null) {
     currentHwOverride = String(forceOverride || 'auto').trim().toLowerCase();
     try {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(HW_CONFIG_FILE, JSON.stringify({ overrideMode: currentHwOverride }, null, 2), 'utf8');
+      writeJsonAtomic(HW_CONFIG_FILE, { overrideMode: currentHwOverride });
     } catch {}
   }
-  const effectiveMode = process.env.POCKET_AGY_BIN && forceOverride === null ? 'auto' : currentHwOverride;
+  const effectiveMode = isTestMockMode() && forceOverride === null ? 'auto' : currentHwOverride;
   const hp = resolveHardwareProfile({ overrideMode: effectiveMode });
   if (typeof execRegistry.setSlotLimits === 'function') {
     execRegistry.setSlotLimits({ heavy: hp.maxHeavySlots, light: hp.maxLightSlots });
@@ -826,7 +825,7 @@ function syncHardwareLimits(forceOverride = null) {
   if (typeof agyRunner.setWarmPoolLimits === 'function') {
     agyRunner.setWarmPoolLimits({
       enabled: hp.warmPoolEnabled && !hp.memory.lowMemoryPressure,
-      perTier: hp.maxHeavySlots,
+      perTier: Math.max(hp.maxHeavySlots, hp.maxLightSlots),
       total: hp.maxHeavySlots + hp.maxLightSlots,
     });
   }
@@ -839,19 +838,24 @@ syncHardwareLimits();
 // [CARBON-CHECK: P3-event-sync] Event-Driven Quota Sync (boot, turn_done, account_switch, manual)
 const quotaTracker = createQuotaTracker({ dataDir: DATA_DIR, resolveAgyBin, buildChildEnv });
 // [CARBON-CHECK: P4-server-init] Multi-Account & OAuth Manager
-const accountManager = createAccountManager();
+const accountManager = createAccountManager({
+  accountsRoot: process.env.POCKET_AGY_ACCOUNTS_DIR || (process.env.POCKET_AGY_DATA_DIR ? path.join(DATA_DIR, 'accounts') : undefined),
+  geminiDir: process.env.POCKET_AGY_GEMINI_DIR || undefined,
+});
 // [CARBON-CHECK: P5-lan-init] LAN-Only PIN Lock & Pure SVG QR Manager
 const lanSecurity = createLanSecurityManager({ dataDir: DATA_DIR, port: PORT });
 // [CARBON-CHECK: P5-deep-sleep] 30-min Deep-Sleep idle warm-pool flush & Wake-Lock state
 let lastActivityTs = Date.now();
 let wakeLockActive = false;
 const deepSleepTimer = setInterval(() => {
-  if (Date.now() - lastActivityTs >= 30 * 60 * 1000 && typeof agyRunner.flushIdleWarmWorkers === 'function') {
+  const snapNow = typeof execRegistry.slotSnapshot === 'function' ? execRegistry.slotSnapshot() : null;
+  const anyActive = snapNow ? ((snapNow.heavyActive || 0) + (snapNow.lightActive || 0) > 0) : false;
+  if (!anyActive && Date.now() - lastActivityTs >= 30 * 60 * 1000 && typeof agyRunner.flushIdleWarmWorkers === 'function') {
     agyRunner.flushIdleWarmWorkers('deep_sleep_30m');
   }
 }, 60000);
 if (typeof deepSleepTimer.unref === 'function') deepSleepTimer.unref();
-if (!process.env.POCKET_AGY_BIN) {
+if (!isTestMockMode()) {
   const bq = setTimeout(() => { quotaTracker.refreshQuota({ reason: 'server_boot' }).catch(() => {}); }, 1200);
   if (typeof bq.unref === 'function') bq.unref();
 }
@@ -859,8 +863,10 @@ if (!process.env.POCKET_AGY_BIN) {
 function rewarmWorkerForSlot({ tabId, subagentHandle, cwd, model, mode, effort, disableSlashCommands = false }) {
   // [CARBON-CHECK: v1.1.2-fix2] Skip AGY warm worker for free/*
   if (freeTgpt.isFreeModel(model)) return false;
-  if (!process.env.POCKET_AGY_BIN) quotaTracker.refreshQuota({ reason: "turn_Or_warm" }).catch(() => {});
   const hpNow = syncHardwareLimits();
+  if (!isTestMockMode() && !hpNow.memory.lowMemoryPressure) {
+    quotaTracker.refreshQuota({ reason: 'turn_or_warm' }).catch(() => {});
+  }
   if (!hpNow.warmPoolEnabled || hpNow.memory.lowMemoryPressure) return false;
   const tabMeta = tabsStore.getTabMeta(tabId);
   if (!tabMeta) return false;
@@ -2146,7 +2152,7 @@ async function handlePostChat(req, res) {
       tabTitle: updatedTabMeta ? updatedTabMeta.title : '',
       subagent: subagentMeta, userMessageId, coord: coordSummaryNow,
     });
-    /* [CARBON-CHECK: v1.1.1] */ freeTgpt.runFreeTgptTurn({ turnRecord, prompt: displayPrompt || effectivePromptForAgy, cwd: executionCwd, model, tabsStore, execRegistry, emitTurnEvent });
+    /* [CARBON-CHECK: v1.1.1] */ freeTgpt.runFreeTgptTurn({ turnRecord, prompt: effectivePromptForAgy || displayPrompt, cwd: executionCwd, model, tabsStore, execRegistry, emitTurnEvent });
     return;
   }
 
@@ -3023,6 +3029,64 @@ const server = http.createServer((req, res) => {
   const { pathname } = urlObj;
   const isGetOrHead = req.method === 'GET' || req.method === 'HEAD';
 
+  // [CARBON-CHECK: P5-i18n-routes] Serve /i18n.js and lazy-loaded /locales/*.json
+  if (isGetOrHead && pathname === '/i18n.js') {
+    try {
+      const content = fs.readFileSync(path.join(PUBLIC_DIR, 'i18n.js'));
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+      return res.end(req.method === 'HEAD' ? undefined : content);
+    } catch {
+      return sendJson(res, 404, { ok: false, error: 'i18n.js not found' });
+    }
+  }
+  if (isGetOrHead && /^\/locales\/(vi|en|zh|ja|es|ru)\.json$/.test(pathname)) {
+    try {
+      const content = fs.readFileSync(path.join(PUBLIC_DIR, pathname));
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
+      return res.end(req.method === 'HEAD' ? undefined : content);
+    } catch {
+      return sendJson(res, 404, { ok: false, error: 'Locale not found' });
+    }
+  }
+
+  // [CARBON-CHECK: P5-lan-api] LAN PIN Guard (bypasses 127.0.0.1) & QR endpoints
+  if (req.method === 'GET' && pathname === '/api/lan/status') {
+    return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
+  }
+  if (req.method === 'POST' && pathname === '/api/lan/verify') {
+    return readJsonBody(req).then((b) => {
+      const v = lanSecurity.verifyPin(req, b && b.pin);
+      if (!v.ok) return sendJson(res, 403, v);
+      if (v.cookie) res.setHeader('Set-Cookie', v.cookie);
+      return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req), authenticated: true });
+    }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+  }
+  if (pathname.startsWith('/api/') && !lanSecurity.getStatus(req).authenticated) {
+    return sendJson(res, 401, { ok: false, lanPinRequired: true, error: 'Yêu cầu nhập mã PIN mạng LAN.' });
+  }
+  if (req.method === 'POST' && pathname === '/api/lan/pin') {
+    return readJsonBody(req).then((b) => {
+      const r = lanSecurity.setPin({ enabled: Boolean(b && b.enabled), pin: b && b.pin });
+      if (!r.ok) return sendJson(res, 400, r);
+      if (r.pinEnabled) {
+        const v = lanSecurity.verifyPin(req, b && b.pin);
+        if (v.ok && v.cookie) res.setHeader('Set-Cookie', v.cookie);
+      }
+
+  // [CARBON-CHECK: P5-deep-sleep] Track only genuine user mutations/chat (ignore passive GET polling)
+  if (
+    req.method !== 'GET' &&
+    req.method !== 'HEAD' &&
+    pathname.startsWith('/api/') &&
+    !pathname.startsWith('/api/lan/') &&
+    pathname !== '/api/system/hardware'
+  ) {
+    lastActivityTs = Date.now();
+  }
+      return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
+    }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+  }
+
   // Static & PWA App Shell
   if (isGetOrHead && (pathname === '/' || pathname === '/index.html')) {
     uiManager.handleServeIndex(req, res, urlObj);
@@ -3312,38 +3376,7 @@ const server = http.createServer((req, res) => {
   // [CARBON-CHECK: P2-api] GET/POST /api/system/hardware for RAM chip & Manual Override
     // [CARBON-CHECK: P3-api] GET /api/quota & POST /api/quota/refresh
     // [CARBON-CHECK: P4-api] Multi-Account Hot-Swap & Web OAuth endpoints
-    lastActivityTs = Date.now();
     // [CARBON-CHECK: P5-wakelock-api] GET/POST /api/system/wakelock
-    // [CARBON-CHECK: P5-lan-api] LAN PIN Guard (bypasses 127.0.0.1) & QR endpoints
-    // [CARBON-CHECK: P5-i18n-routes] Serve /i18n.js and lazy-loaded /locales/*.json
-    if (req.method === 'GET' && pathname === '/i18n.js') {
-      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
-      return res.end(fs.readFileSync(path.join(PUBLIC_DIR, 'i18n.js')));
-    }
-    if (req.method === 'GET' && /^\/locales\/(vi|en|zh|ja|es|ru)\.json$/.test(pathname)) {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(fs.readFileSync(path.join(PUBLIC_DIR, pathname)));
-    }
-    if (req.method === 'GET' && pathname === '/api/lan/status') {
-      return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
-    }
-    if (req.method === 'POST' && pathname === '/api/lan/verify') {
-      return readJsonBody(req).then((b) => {
-        const v = lanSecurity.verifyPin(req, b && b.pin);
-        if (!v.ok) return sendJson(res, 403, v);
-        res.setHeader('Set-Cookie', v.cookie);
-        return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
-      }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
-    }
-    if (pathname.startsWith('/api/') && !lanSecurity.getStatus(req).authenticated) {
-      return sendJson(res, 401, { ok: false, lanPinRequired: true, error: 'Yêu cầu nhập mã PIN mạng LAN.' });
-    }
-    if (req.method === 'POST' && pathname === '/api/lan/pin') {
-      return readJsonBody(req).then((b) => {
-        lanSecurity.setPin({ enabled: Boolean(b && b.enabled), pin: b && b.pin });
-        return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
-      }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
-    }
     if (req.method === 'GET' && pathname === '/api/system/wakelock') {
       return sendJson(res, 200, { ok: true, active: wakeLockActive, isTermux: !require('./lib/termux-bridge').isDesktopNoopMode() });
     }
@@ -3364,18 +3397,39 @@ const server = http.createServer((req, res) => {
       return readJsonBody(req).then((b) => sendJson(res, 200, { ok: true, ...accountManager.createProfile({ label: b && b.label }) })).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
     }
     if (req.method === 'POST' && pathname === '/api/accounts/switch') {
-      return readJsonBody(req).then((b) => accountManager.hotSwapAccount({ targetProfileId: b && b.profileId, agyRunner, quotaTracker })).then((st) => sendJson(res, 200, { ok: true, ...st })).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+      return readJsonBody(req).then((b) => accountManager.hotSwapAccount({ targetProfileId: b && b.profileId, agyRunner, quotaTracker, execRegistry })).then((st) => sendJson(res, 200, { ok: true, ...st })).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
     }
     if (req.method === 'POST' && pathname === '/api/accounts/oauth/start') {
       const st = accountManager.startOAuthLogin({ resolveAgyBin, buildChildEnv, onComplete: () => quotaTracker.refreshQuota({ reason: 'oauth_done', force: true }).catch(() => {}) });
       return sendJson(res, 200, { ok: true, ...st });
     }
+    if (req.method === 'GET' && pathname === '/api/accounts/oauth/stream') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      const sendEvt = (ev) => { try { res.write(`data: ${JSON.stringify(ev)}\n\n`); } catch {} };
+      const cur = accountManager.getStatus();
+      sendEvt({ type: 'oauth_status', oauth: cur.oauth, activeProfileId: cur.activeProfileId });
+      const unsub = typeof accountManager.subscribeOAuth === 'function'
+        ? accountManager.subscribeOAuth((ev) => sendEvt(ev))
+        : () => {};
+      const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 15000);
+      if (typeof hb.unref === 'function') hb.unref();
+      req.on('close', () => { clearInterval(hb); try { unsub(); } catch {} });
+      return;
+    }
     if (req.method === 'POST' && pathname === '/api/accounts/oauth/callback') {
-      return readJsonBody(req).then((b) => sendJson(res, 200, accountManager.submitOAuthCallback({ codeOrUrl: b && b.codeOrUrl }))).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+      return readJsonBody(req).then((b) => {
+        const r = accountManager.submitOAuthCallback({ codeOrUrl: b && b.codeOrUrl, serverPort: boundPort });
+        return sendJson(res, r && r.ok === false ? 400 : 200, r);
+      }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
     }
     if (req.method === 'GET' && pathname === '/api/quota') {
       const st = quotaTracker.getState();
-      if (!st.updatedAt && !process.env.POCKET_AGY_BIN) quotaTracker.refreshQuota({ reason: 'first_get' }).catch(() => {});
+      if (!st.updatedAt && !isTestMockMode()) quotaTracker.refreshQuota({ reason: 'first_get' }).catch(() => {});
       return sendJson(res, 200, { ok: true, quota: st });
     }
     if (req.method === 'POST' && pathname === '/api/quota/refresh') {
@@ -3487,6 +3541,7 @@ server.listen(PORT, HOST, () => {
   const addr = server.address();
   if (addr && typeof addr === 'object' && addr.port) {
     boundPort = addr.port;
+    if (typeof lanSecurity.setPort === 'function') lanSecurity.setPort(boundPort);
   }
   try {
     fs.writeFileSync(path.join(DATA_DIR, 'server.pid'), String(process.pid), 'utf8');
