@@ -52,6 +52,7 @@
               </div>
             </div>
             <div class="header-actions">
+      <span class="slot-pill" id="quotaChipBadge" title="Unified Gemini &amp; Third-Party Quota">🔋 G:--% | C:--%</span>
       <span class="slot-pill" id="ramChipBadge" title="RAM / Slots">🧠 --G (2/2)</span>
               <button type="button" class="btn btn-new-session header-new-btn" id="newSessionTopBtn" title="Làm mới phiên của Tab hiện tại">
                 + Mới
@@ -225,7 +226,16 @@
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <!-- [CARBON-CHECK: P2-ui] Dynamic RAM/Swap & Manual Slot Override -->
             <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
-              <span id="hwProfileStatusText">🧠 RAM/Slot: Scanning...</span>
+              <!-- [CARBON-CHECK: P3-ui] 2-Pool Quota Tracker, Live Countdown & Smart Fallback -->
+            <div style="width:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="quotaGeminiText">🔋 Gemini Pool (4-*): 5h --% | Week --%</span>
+                <button id="refreshQuotaBtn" type="button" class="btn-xs">🔄 Refresh Quota</button>
+              </div>
+              <div id="quotaThirdPartyText" style="font-size:12px;color:#94a3b8;">🧩 Claude/GPT Pool: 5h --% | Week --%</div>
+              <div id="quotaFallbackBanner" style="display:none;font-size:12px;padding:6px 8px;border-radius:6px;background:rgba(245,158,11,0.15);color:#fcd34d;border:1px solid rgba(245,158,11,0.35);"></div>
+            </div>
+            <span id="hwProfileStatusText">🧠 RAM/Slot: Scanning...</span>
               <select id="hwOverrideSelect" class="select-sm" style="max-width:170px;">
                 <option value="auto">Auto (RAM/Swap)</option>
                 <option value="1/1">4GB Eco (1/1)</option>

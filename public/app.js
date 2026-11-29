@@ -340,7 +340,12 @@
     cleanupAttachmentsBtn: document.getElementById('cleanupAttachmentsBtn'),
     copyAttachToCwdToggle: document.getElementById('copyAttachToCwdToggle'),
     taskNotifyBox: document.getElementById('taskNotifyBox'),
-    ramChipBadge: document.getElementById('ramChipBadge'),
+    quotaChipBadge: document.getElementById('quotaChipBadge'),
+  quotaGeminiText: document.getElementById('quotaGeminiText'),
+  quotaThirdPartyText: document.getElementById('quotaThirdPartyText'),
+  quotaFallbackBanner: document.getElementById('quotaFallbackBanner'),
+  refreshQuotaBtn: document.getElementById('refreshQuotaBtn'),
+  ramChipBadge: document.getElementById('ramChipBadge'),
   hwProfileStatusText: document.getElementById('hwProfileStatusText'),
   hwOverrideSelect: document.getElementById('hwOverrideSelect'),
   taskNotifyStatusText: document.getElementById('taskNotifyStatusText'),
@@ -5228,6 +5233,46 @@
     tts: false,
     minDurationSec: 8,
   };
+
+  // [CARBON-CHECK: P3-ui] Event-Driven Quota UI & Live Countdown (Page Visibility paused)
+  let latestQuotaState = null;
+  function fmtQuotaCd(ts) {
+    if (!ts) return '';
+    const diff = Math.max(0, ts - Date.now());
+    if (diff <= 0) return ' (Ready)';
+    const h = Math.floor(diff / 3600000), m = Math.floor((diff % 3600000) / 60000);
+    return h >= 24 ? ` (${Math.floor(h / 24)}d ${h % 24}h)` : ` (${h}h ${m}m)`;
+  }
+  function fmtCycle(c) {
+    if (!c) return '--%';
+    if (c.disabled) return 'off';
+    return (c.remainingPct ?? '--') + '%' + fmtQuotaCd(c.targetTimestamp);
+  }
+  function renderQuotaUi() {
+    const q = latestQuotaState;
+    if (!q || !q.gemini) return;
+    const gMin = q.geminiMinPct ?? '--', cMin = q.thirdPartyMinPct ?? '--';
+    if (els.quotaChipBadge) {
+      els.quotaChipBadge.textContent = `🔋 G:${gMin}% | C:${cMin}%`;
+      els.quotaChipBadge.style.borderColor = q.geminiExhausted ? 'rgba(239,68,68,0.7)' : (q.geminiLowWarning ? 'rgba(245,158,11,0.7)' : '');
+    }
+    if (els.quotaGeminiText) els.quotaGeminiText.textContent = `🔋 Gemini Pool: 5h ${fmtCycle(q.gemini.fiveHour)} | Week ${fmtCycle(q.gemini.weekly)}`;
+    if (els.quotaThirdPartyText) els.quotaThirdPartyText.textContent = `🧩 Claude/GPT: 5h ${fmtCycle(q.thirdParty.fiveHour)} | Week ${fmtCycle(q.thirdParty.weekly)}`;
+    if (els.quotaFallbackBanner) {
+      els.quotaFallbackBanner.style.display = q.fallbackSuggestion ? 'block' : 'none';
+      els.quotaFallbackBanner.textContent = q.fallbackSuggestion ? ('⚠️ ' + q.fallbackSuggestion.message) : '';
+    }
+  }
+  async function fetchQuotaStatus(manual = false) {
+    try {
+      const r = await fetch(manual ? '/api/quota/refresh' : '/api/quota', { method: manual ? 'POST' : 'GET', cache: 'no-store' });
+      if (r.ok) { const d = await r.json(); if (d && d.quota) { latestQuotaState = d.quota; renderQuotaUi(); } }
+    } catch {}
+  }
+  if (els.refreshQuotaBtn) els.refreshQuotaBtn.addEventListener('click', () => fetchQuotaStatus(true));
+  fetchQuotaStatus(false);
+  setInterval(() => { if (!document.hidden) renderQuotaUi(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) renderQuotaUi(); });
 
   // [CARBON-CHECK: P2-ui] Live RAM/Swap Header Chip & Manual Override (Page Visibility paused)
   function applyHardwareProfileUi(d) {

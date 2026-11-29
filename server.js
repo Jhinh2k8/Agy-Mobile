@@ -11,6 +11,7 @@ const { spawn } = require('node:child_process');
 
 const supervisor = require('./lib/supervisor');
 const { TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel, HARDWARE_PROFILES, resolveHardwareProfile } = require('./lib/model-tier');
+const { createQuotaTracker } = require('./lib/quota-tracker');
 
 // Chạy `node server.js` trực tiếp -> thành supervisor giữ tiến trình cha sống,
 // còn server thật chạy ở tiến trình con (để restart không bị proot --kill-on-exit dọn mất).
@@ -833,10 +834,17 @@ function syncHardwareLimits(forceOverride = null) {
   return hp;
 }
 syncHardwareLimits();
+// [CARBON-CHECK: P3-event-sync] Event-Driven Quota Sync (boot, turn_done, account_switch, manual)
+const quotaTracker = createQuotaTracker({ dataDir: DATA_DIR, resolveAgyBin, buildChildEnv });
+if (!process.env.POCKET_AGY_BIN) {
+  const bq = setTimeout(() => { quotaTracker.refreshQuota({ reason: 'server_boot' }).catch(() => {}); }, 1200);
+  if (typeof bq.unref === 'function') bq.unref();
+}
 
 function rewarmWorkerForSlot({ tabId, subagentHandle, cwd, model, mode, effort, disableSlashCommands = false }) {
   // [CARBON-CHECK: v1.1.2-fix2] Skip AGY warm worker for free/*
   if (freeTgpt.isFreeModel(model)) return false;
+  if (!process.env.POCKET_AGY_BIN) quotaTracker.refreshQuota({ reason: "turn_Or_warm" }).catch(() => {});
   const hpNow = syncHardwareLimits();
   if (!hpNow.warmPoolEnabled || hpNow.memory.lowMemoryPressure) return false;
   const tabMeta = tabsStore.getTabMeta(tabId);
@@ -3287,6 +3295,17 @@ const server = http.createServer((req, res) => {
 
   // Clipboard & Notifications
   // [CARBON-CHECK: P2-api] GET/POST /api/system/hardware for RAM chip & Manual Override
+    // [CARBON-CHECK: P3-api] GET /api/quota & POST /api/quota/refresh
+    if (req.method === 'GET' && pathname === '/api/quota') {
+      const st = quotaTracker.getState();
+      if (!st.updatedAt && !process.env.POCKET_AGY_BIN) quotaTracker.refreshQuota({ reason: 'first_get' }).catch(() => {});
+      return sendJson(res, 200, { ok: true, quota: st });
+    }
+    if (req.method === 'POST' && pathname === '/api/quota/refresh') {
+      return quotaTracker.refreshQuota({ reason: 'manual_refresh', force: true })
+        .then((st) => sendJson(res, 200, { ok: true, quota: st }))
+        .catch((err) => sendJson(res, 500, { ok: false, error: err.message || 'Quota refresh failed' }));
+    }
     if (req.method === 'GET' && pathname === '/api/system/hardware') {
       const profile = syncHardwareLimits();
       return sendJson(res, 200, { ok: true, profile, profiles: HARDWARE_PROFILES, slots: execRegistry.slotSnapshot() });
