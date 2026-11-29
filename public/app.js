@@ -340,7 +340,10 @@
     cleanupAttachmentsBtn: document.getElementById('cleanupAttachmentsBtn'),
     copyAttachToCwdToggle: document.getElementById('copyAttachToCwdToggle'),
     taskNotifyBox: document.getElementById('taskNotifyBox'),
-    taskNotifyStatusText: document.getElementById('taskNotifyStatusText'),
+    ramChipBadge: document.getElementById('ramChipBadge'),
+  hwProfileStatusText: document.getElementById('hwProfileStatusText'),
+  hwOverrideSelect: document.getElementById('hwOverrideSelect'),
+  taskNotifyStatusText: document.getElementById('taskNotifyStatusText'),
     testTaskNotifyBtn: document.getElementById('testTaskNotifyBtn'),
     toggleTaskNotifyBtn: document.getElementById('toggleTaskNotifyBtn'),
     taskNotifyOptionsRow: document.getElementById('taskNotifyOptionsRow'),
@@ -5225,6 +5228,31 @@
     tts: false,
     minDurationSec: 8,
   };
+
+  // [CARBON-CHECK: P2-ui] Live RAM/Swap Header Chip & Manual Override (Page Visibility paused)
+  function applyHardwareProfileUi(d) {
+    if (!d || !d.profile) return;
+    const p = d.profile, m = p.memory || {};
+    const aG = m.availMb ? (m.availMb / 1024).toFixed(1) : '--', tG = m.totalMb ? (m.totalMb / 1024).toFixed(1) : '--';
+    if (els.ramChipBadge) {
+      els.ramChipBadge.textContent = `🧠 ${aG}/${tG}G (${p.tierKey || '2/2'})`;
+      els.ramChipBadge.style.borderColor = m.lowMemoryPressure ? 'rgba(239,68,68,0.6)' : '';
+    }
+    if (els.hwProfileStatusText) els.hwProfileStatusText.textContent = `🧠 ${p.label} | Free ${m.availMb || 0}MB RAM / ${m.swapFreeMb || 0}MB Swap`;
+    if (els.hwOverrideSelect && p.overrideMode) els.hwOverrideSelect.value = p.overrideMode;
+  }
+  async function refreshHardwareStatus() {
+    if (document.hidden) return;
+    try { const r = await fetch('/api/system/hardware', { cache: 'no-store' }); if (r.ok) applyHardwareProfileUi(await r.json()); } catch {}
+  }
+  if (els.hwOverrideSelect) {
+    els.hwOverrideSelect.addEventListener('change', async () => {
+      try { const r = await fetch('/api/system/hardware', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ overrideMode: els.hwOverrideSelect.value }) }); if (r.ok) applyHardwareProfileUi(await r.json()); } catch {}
+    });
+  }
+  refreshHardwareStatus();
+  setInterval(() => { if (!document.hidden) refreshHardwareStatus(); }, 25000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshHardwareStatus(); });
 
   // [CARBON-CHECK: P1-env] Hide Termux-specific controls when running on Desktop PC
   function applyTaskNotifyUi(data) {

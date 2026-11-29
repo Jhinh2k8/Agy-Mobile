@@ -52,6 +52,7 @@
               </div>
             </div>
             <div class="header-actions">
+      <span class="slot-pill" id="ramChipBadge" title="RAM / Slots">🧠 --G (2/2)</span>
               <button type="button" class="btn btn-new-session header-new-btn" id="newSessionTopBtn" title="Làm mới phiên của Tab hiện tại">
                 + Mới
               </button>
@@ -222,6 +223,19 @@
 
         <div class="field-group settings-storage-box" id="taskNotifyBox">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <!-- [CARBON-CHECK: P2-ui] Dynamic RAM/Swap & Manual Slot Override -->
+            <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
+              <span id="hwProfileStatusText">🧠 RAM/Slot: Scanning...</span>
+              <select id="hwOverrideSelect" class="select-sm" style="max-width:170px;">
+                <option value="auto">Auto (RAM/Swap)</option>
+                <option value="1/1">4GB Eco (1/1)</option>
+                <option value="1/2">6GB Mid (1/2)</option>
+                <option value="2/2">8GB Vivo (2/2)</option>
+                <option value="3/3">12GB High (3/3)</option>
+                <option value="4/4">16GB+ (4/4)</option>
+                <option value="6/6">PC Mode (6/6)</option>
+              </select>
+            </div>
             <span id="taskNotifyStatusText">🔔 Báo khi xong việc: Đang kiểm tra...</span>
             <div style="display:flex;align-items:center;gap:6px;">
               <button type="button" class="btn-xs" id="testTaskNotifyBtn" title="Bắn thử thông báo mẫu lên điện thoại">🔔 Thử</button>

@@ -10,7 +10,7 @@ const zlib = require('node:zlib');
 const { spawn } = require('node:child_process');
 
 const supervisor = require('./lib/supervisor');
-const { TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel } = require('./lib/model-tier');
+const { TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel, HARDWARE_PROFILES, resolveHardwareProfile } = require('./lib/model-tier');
 
 // Chạy `node server.js` trực tiếp -> thành supervisor giữ tiến trình cha sống,
 // còn server thật chạy ở tiến trình con (để restart không bị proot --kill-on-exit dọn mất).
@@ -797,9 +797,48 @@ function resolveSubagentExecutionProfile(subagent, { fallbackCwd, tabModel = 'Au
   };
 }
 
+// [CARBON-CHECK: P2-soft-throttle] Hardware profile manager & Low-RAM Anti-Conflict Guard
+const HW_CONFIG_FILE = path.join(DATA_DIR, 'hardware-profile.json');
+let currentHwOverride = 'auto';
+try {
+  if (fs.existsSync(HW_CONFIG_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(HW_CONFIG_FILE, 'utf8'));
+    if (saved && saved.overrideMode) currentHwOverride = String(saved.overrideMode);
+  }
+} catch {}
+
+function syncHardwareLimits(forceOverride = null) {
+  if (forceOverride !== null) {
+    currentHwOverride = String(forceOverride || 'auto').trim().toLowerCase();
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(HW_CONFIG_FILE, JSON.stringify({ overrideMode: currentHwOverride }, null, 2), 'utf8');
+    } catch {}
+  }
+  const effectiveMode = process.env.POCKET_AGY_BIN && forceOverride === null ? 'auto' : currentHwOverride;
+  const hp = resolveHardwareProfile({ overrideMode: effectiveMode });
+  if (typeof execRegistry.setSlotLimits === 'function') {
+    execRegistry.setSlotLimits({ heavy: hp.maxHeavySlots, light: hp.maxLightSlots });
+  }
+  if (typeof agyRunner.setWarmPoolLimits === 'function') {
+    agyRunner.setWarmPoolLimits({
+      enabled: hp.warmPoolEnabled && !hp.memory.lowMemoryPressure,
+      perTier: hp.maxHeavySlots,
+      total: hp.maxHeavySlots + hp.maxLightSlots,
+    });
+  }
+  if (hp.memory.lowMemoryPressure && typeof agyRunner.flushIdleWarmWorkers === 'function') {
+    agyRunner.flushIdleWarmWorkers('low_memory_pressure');
+  }
+  return hp;
+}
+syncHardwareLimits();
+
 function rewarmWorkerForSlot({ tabId, subagentHandle, cwd, model, mode, effort, disableSlashCommands = false }) {
   // [CARBON-CHECK: v1.1.2-fix2] Skip AGY warm worker for free/*
   if (freeTgpt.isFreeModel(model)) return false;
+  const hpNow = syncHardwareLimits();
+  if (!hpNow.warmPoolEnabled || hpNow.memory.lowMemoryPressure) return false;
   const tabMeta = tabsStore.getTabMeta(tabId);
   if (!tabMeta) return false;
   if (execRegistry.isTabBusy(tabId)) return false;
@@ -3247,7 +3286,22 @@ const server = http.createServer((req, res) => {
   }
 
   // Clipboard & Notifications
-  if (req.method === 'GET' && pathname === '/api/clipboard') {
+  // [CARBON-CHECK: P2-api] GET/POST /api/system/hardware for RAM chip & Manual Override
+    if (req.method === 'GET' && pathname === '/api/system/hardware') {
+      const profile = syncHardwareLimits();
+      return sendJson(res, 200, { ok: true, profile, profiles: HARDWARE_PROFILES, slots: execRegistry.slotSnapshot() });
+    }
+    if (req.method === 'POST' && pathname === '/api/system/hardware') {
+      return readJsonBody(req).then((body) => {
+        const nextMode = String((body && body.overrideMode) || 'auto').trim().toLowerCase();
+        if (nextMode !== 'auto' && !HARDWARE_PROFILES[nextMode]) {
+          return sendJson(res, 400, { ok: false, error: 'Cấu hình override không hợp lệ.' });
+        }
+        const profile = syncHardwareLimits(nextMode);
+        return sendJson(res, 200, { ok: true, profile, profiles: HARDWARE_PROFILES, slots: execRegistry.slotSnapshot() });
+      }).catch((err) => sendJson(res, 400, { ok: false, error: err.message || 'Invalid JSON' }));
+    }
+    if (req.method === 'GET' && pathname === '/api/clipboard') {
     clipboardManager
       .getClipboard()
       .then(({ statusCode, ...payload }) => sendJson(res, statusCode || (payload.ok ? 200 : 500), payload))

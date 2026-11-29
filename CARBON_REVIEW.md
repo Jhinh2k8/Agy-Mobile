@@ -21,3 +21,4 @@ Quick index for gemini-4-carbon to review all manual changes since v1.1 without 
 - **Phase 1 (Gemini 4 Migration & Cross-Platform Detector)**:
   - `[CARBON-CHECK: P1-env]` (`lib/preflight-check.js`, `lib/termux-bridge.js`, `lib/task-notify.js`, `lib/quick-notify.js`, `public/app.js`): Added `detectRuntimeEnvironment()` (`IS_TERMUX_ANDROID` vs `IS_DESKTOP_PC`), safe no-op stub in `termux-bridge.js`, and auto-hide Termux buttons on Desktop PC.
   - `[CARBON-CHECK: P1-models]` (`lib/model-tier.js`, `public/app.js`, `public/index.html`): Set `gemini-4-hydrogen` as default Antigravity Light tier, added `gemini-4-carbon`/`neon`/`argon` Heavy families, preserved `gemini-3.8-flash` for GGAI Dual-Engine.
+- **Phase 2 (Dynamic RAM/Swap Scanner & Anti-Conflict Soft-Throttling)**: Anchors `[CARBON-CHECK: P2-ram-scanner]`, `[CARBON-CHECK: P2-dynamic-slots]`, `[CARBON-CHECK: P2-warm-guard]`, `[CARBON-CHECK: P2-soft-throttle]`, `[CARBON-CHECK: P2-api]`, `[CARBON-CHECK: P2-ui]`.
