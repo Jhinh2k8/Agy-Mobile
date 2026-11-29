@@ -3427,6 +3427,21 @@ const server = http.createServer((req, res) => {
         return sendJson(res, r && r.ok === false ? 400 : 200, r);
       }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
     }
+    if (req.method === 'GET' && pathname === '/api/quota/stream') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      const sendEvt = (ev) => { try { res.write(`data: ${JSON.stringify(ev)}\n\n`); } catch {} };
+      sendEvt({ type: 'quota_update', quota: quotaTracker.getState(), refreshing: typeof quotaTracker.isRefreshing === 'function' ? quotaTracker.isRefreshing() : false });
+      const unsub = typeof quotaTracker.subscribe === 'function' ? quotaTracker.subscribe((ev) => sendEvt(ev)) : () => {};
+      const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 20000);
+      if (typeof hb.unref === 'function') hb.unref();
+      req.on('close', () => { clearInterval(hb); try { unsub(); } catch {} });
+      return;
+    }
     if (req.method === 'GET' && pathname === '/api/quota') {
       const st = quotaTracker.getState();
       if (!st.updatedAt && !isTestMockMode()) quotaTracker.refreshQuota({ reason: 'first_get' }).catch(() => {});

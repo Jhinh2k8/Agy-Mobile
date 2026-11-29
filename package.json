@@ -6,9 +6,10 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/guardrails.test.js && node tests/verify-e2e.js",
+    "test": "npm run preflight && node tests/guardrails.test.js && node tests/verify-e2e.js",
     "preflight": "node -e \"const r=require('./lib/preflight-check').runPreflightSyntaxCheck();console.log(r.summary);process.exit(r.ok?0:1)\"",
-    "test:guards": "node tests/guardrails.test.js"
+    "test:guards": "node tests/guardrails.test.js",
+    "atest": "npm run preflight && node tests/guardrails.test.js && node tests/verify-e2e.js"
   },
   "engines": {
     "node": ">=18.0.0"

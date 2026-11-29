@@ -147,8 +147,8 @@ guard('4. Nối dây script public/, đồng bộ CACHE_NAME SW, intent Termux &
   );
   assert.ok(sw.includes("'/api/'") && sw.includes("'/health'"), 'public/sw.js phải bypass /api/ và /health');
   assert.ok(
-    !html.includes('component=com.termux/.app.RunCommandService'),
-    'public/index.html không được dùng intent RunCommandService (bị Chrome/Android chặn)'
+    !/href=["']intent:[^"']*com\.termux/i.test(html),
+    'public/index.html không được dùng href="intent:...com.termux" (Chrome Android sẽ đá sang CH Play!)'
   );
 
   const localesDir = path.join(ROOT, 'public', 'locales');
@@ -329,6 +329,20 @@ guard('9. Fuzz parser Quota (chống bẫy tên tháng) & force:true thắng inF
   const parsedAnsi = parseQuotaUsageOutput('\x1b[32mQuota:\x1b[0m\nGemini Models Five Hour Limit Remaining 42% 2h30m\n', base);
   assert.strictEqual(parsedAnsi.geminiMinPct, 42, 'parseQuotaUsageOutput phải đọc được output có mã ANSI');
   assert.strictEqual(parsedAnsi.gemini.fiveHour.targetTimestamp, base + 9000000);
+
+  // Output that cua agy -p /usage (khong co chu "Quota:", Five Hour = disabled)
+  const realOut1 = [
+    'Gemini Models   Weekly Limit Remaining  85%      2026-12-04T08:05:35Z',
+    'Gemini Models   Five Hour Limit Remaining       disabled',
+    'Claude and GPT models   Weekly Limit Remaining  0%      2026-12-04T15:14:45Z',
+    'Claude and GPT models   Five Hour Limit Remaining       disabled',
+  ].join('\n');
+  const pReal = parseQuotaUsageOutput(realOut1, base);
+  assert.strictEqual(pReal.geminiMinPct, 85, 'disabled KHONG duoc lam geminiMinPct bien thanh 0%!');
+  assert.strictEqual(pReal.geminiExhausted, false, '85% Weekly + disabled 5h khong duoc bao can!');
+  assert.strictEqual(pReal.gemini.fiveHour.disabled, true);
+  assert.strictEqual(pReal.thirdPartyMinPct, 0);
+  assert.strictEqual(pReal.thirdPartyExhausted, true);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-qt-'));
   try {

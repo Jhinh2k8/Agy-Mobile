@@ -5403,7 +5403,13 @@
       if (els.pwaBootBanner) els.pwaBootBanner.style.display = 'flex';
     }
   }
-  if (els.pwaAutoBootBtn) els.pwaAutoBootBtn.addEventListener('click', () => {
+  if (els.pwaAutoBootBtn) els.pwaAutoBootBtn.addEventListener('click', async () => {
+    const cmd = ',web --bg';
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(cmd);
+    } catch {}
+    els.pwaAutoBootBtn.textContent = '⏳ Đã copy ,web --bg — Đang chờ...';
+    if (typeof showToast === 'function') showToast('Đã copy ",web --bg" — dán chạy trong Termux, trang sẽ tự tải lại!');
     if (pwaBootPollIv) { clearInterval(pwaBootPollIv); pwaBootPollIv = null; }
     if (pwaBootPollStop) { clearTimeout(pwaBootPollStop); pwaBootPollStop = null; }
     pwaBootPollIv = setInterval(async () => {
@@ -5417,7 +5423,8 @@
     pwaBootPollStop = setTimeout(() => {
       if (pwaBootPollIv) { clearInterval(pwaBootPollIv); pwaBootPollIv = null; }
       pwaBootPollStop = null;
-    }, 20000);
+      if (els.pwaAutoBootBtn) els.pwaAutoBootBtn.textContent = '📋 Copy ,web --bg & Chờ Server';
+    }, 30000);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPwaHealth(); });
   syncWakeLock(false);
@@ -5592,42 +5599,123 @@
   });
   fetchAccountsStatus();
 
-  // [CARBON-CHECK: P3-ui] Event-Driven Quota UI & Live Countdown (Page Visibility paused)
+  // [CARBON-CHECK: P3-ui] Real-Time SSE Quota UI & 1s Live Countdown (Page Visibility paused)
   let latestQuotaState = null;
+  let quotaRefreshing = false;
+  let quotaBootRetries = 0;
+  let quotaRetryTimer = null;
+  let quotaAutoResetTs = 0;
+  let quotaEventSource = null;
+  let quotaReconnectTimer = null;
+
   function fmtQuotaCd(ts) {
     if (!ts) return '';
-    const diff = Math.max(0, ts - Date.now());
-    if (diff <= 0) return ' (Ready)';
-    const h = Math.floor(diff / 3600000), m = Math.floor((diff % 3600000) / 60000);
-    return h >= 24 ? ` (${Math.floor(h / 24)}d ${h % 24}h)` : ` (${h}h ${m}m)`;
+    const diff = ts - Date.now();
+    if (diff <= 0) return ' (Ready!)';
+    const totalSec = Math.floor(diff / 1000);
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    if (d > 0) return ` (${d}d ${h}h ${pad(m)}m)`;
+    if (h > 0) return ` (${h}h ${pad(m)}m ${pad(s)}s)`;
+    return ` (${m}m ${pad(s)}s)`;
   }
+
   function fmtCycle(c) {
     if (!c) return '--%';
     if (c.disabled) return 'off';
     return (c.remainingPct ?? '--') + '%' + fmtQuotaCd(c.targetTimestamp);
   }
+
+  function fmtUpdatedClock(ts) {
+    if (!ts) return '';
+    try {
+      const dt = new Date(ts);
+      const pad = (n) => String(n).padStart(2, '0');
+      return ` · ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
+    } catch { return ''; }
+  }
+
   function renderQuotaUi() {
     const q = latestQuotaState;
-    if (!q || !q.gemini) return;
-    const gMin = q.geminiMinPct ?? '--', cMin = q.thirdPartyMinPct ?? '--';
-    if (els.quotaChipBadge) {
-      els.quotaChipBadge.textContent = `🔋 G:${gMin}% | C:${cMin}%`;
-      els.quotaChipBadge.style.borderColor = q.geminiExhausted ? 'rgba(239,68,68,0.7)' : (q.geminiLowWarning ? 'rgba(245,158,11,0.7)' : '');
+    if (els.refreshQuotaBtn) {
+      els.refreshQuotaBtn.disabled = quotaRefreshing;
+      els.refreshQuotaBtn.textContent = quotaRefreshing ? '⏳ Đang đồng bộ...' : '↻ Cập nhật Quota';
     }
-    if (els.quotaGeminiText) els.quotaGeminiText.textContent = `🔋 Gemini Pool: 5h ${fmtCycle(q.gemini.fiveHour)} | Week ${fmtCycle(q.gemini.weekly)}`;
-    if (els.quotaThirdPartyText) els.quotaThirdPartyText.textContent = `🧩 Claude/GPT: 5h ${fmtCycle(q.thirdParty.fiveHour)} | Week ${fmtCycle(q.thirdParty.weekly)}`;
+    if (!q || !q.gemini) return;
+    const gMin = q.geminiMinPct ?? '--';
+    const cMin = q.thirdPartyMinPct ?? '--';
+    const gDelta = q.delta && q.delta.gemini ? `(${q.delta.gemini > 0 ? '+' : ''}${q.delta.gemini}%)` : '';
+    if (els.quotaChipBadge) {
+      const spin = quotaRefreshing ? ' ⏳' : '';
+      els.quotaChipBadge.textContent = `🔋 G:${gMin}%${gDelta} | C:${cMin}%${spin}`;
+      els.quotaChipBadge.style.borderColor = q.geminiExhausted ? 'rgba(239,68,68,0.75)' : (q.geminiLowWarning ? 'rgba(245,158,11,0.75)' : '');
+    }
+    const clock = fmtUpdatedClock(q.updatedAt);
+    if (els.quotaGeminiText) {
+      els.quotaGeminiText.textContent = `🔋 Gemini: 5h ${fmtCycle(q.gemini.fiveHour)} | Week ${fmtCycle(q.gemini.weekly)}${clock}`;
+    }
+    if (els.quotaThirdPartyText) {
+      els.quotaThirdPartyText.textContent = `🧩 Claude/GPT: 5h ${fmtCycle(q.thirdParty.fiveHour)} | Week ${fmtCycle(q.thirdParty.weekly)}`;
+    }
     if (els.quotaFallbackBanner) {
       els.quotaFallbackBanner.style.display = q.fallbackSuggestion ? 'block' : 'none';
       els.quotaFallbackBanner.textContent = q.fallbackSuggestion ? ('⚠️ ' + q.fallbackSuggestion.message) : '';
     }
+
+    // Tu dong refresh 1 lan khi dong ho reset ve Ready! (cooldown 60s)
+    const now = Date.now();
+    const targets = [
+      q.gemini.fiveHour && q.gemini.fiveHour.targetTimestamp,
+      q.gemini.weekly && q.gemini.weekly.targetTimestamp,
+      q.thirdParty.fiveHour && q.thirdParty.fiveHour.targetTimestamp,
+      q.thirdParty.weekly && q.thirdParty.weekly.targetTimestamp,
+    ].filter((t) => typeof t === 'number' && t > 0);
+    if (!document.hidden && !quotaRefreshing && targets.some((t) => t <= now) && (now - quotaAutoResetTs > 60000)) {
+      quotaAutoResetTs = now;
+      fetchQuotaStatus(true);
+    }
   }
-  let quotaBootRetries = 0;
-  let quotaRetryTimer = null;
+
+  function connectQuotaStream() {
+    if (quotaEventSource || typeof EventSource !== 'function') return;
+    try {
+      const es = new EventSource('/api/quota/stream');
+      quotaEventSource = es;
+      es.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (typeof msg.refreshing === 'boolean') quotaRefreshing = msg.refreshing;
+          if (msg.quota) {
+            latestQuotaState = msg.quota;
+            if (msg.quota.geminiMinPct !== null) {
+              quotaBootRetries = 0;
+              if (quotaRetryTimer) { clearTimeout(quotaRetryTimer); quotaRetryTimer = null; }
+            }
+          }
+          renderQuotaUi();
+        } catch {}
+      };
+      es.onerror = () => {
+        if (quotaEventSource === es) { try { es.close(); } catch {} quotaEventSource = null; }
+        if (!quotaReconnectTimer) {
+          quotaReconnectTimer = setTimeout(() => {
+            quotaReconnectTimer = null;
+            if (!document.hidden) connectQuotaStream();
+          }, 5000);
+        }
+      };
+    } catch {}
+  }
+
   async function fetchQuotaStatus(manual = false) {
     if (manual) {
       quotaBootRetries = 0;
+      quotaRefreshing = true;
       if (quotaRetryTimer) { clearTimeout(quotaRetryTimer); quotaRetryTimer = null; }
-      if (els.refreshQuotaBtn) els.refreshQuotaBtn.disabled = true;
+      renderQuotaUi();
     }
     try {
       const r = await fetch(manual ? '/api/quota/refresh' : '/api/quota', { method: manual ? 'POST' : 'GET', cache: 'no-store' });
@@ -5635,7 +5723,6 @@
         const d = await r.json();
         if (d && d.quota) {
           latestQuotaState = d.quota;
-          renderQuotaUi();
           if (d.quota.geminiMinPct !== null) {
             quotaBootRetries = 0;
             if (quotaRetryTimer) { clearTimeout(quotaRetryTimer); quotaRetryTimer = null; }
@@ -5650,13 +5737,21 @@
         }
       }
     } catch {} finally {
-      if (manual && els.refreshQuotaBtn) els.refreshQuotaBtn.disabled = false;
+      if (manual) quotaRefreshing = false;
+      renderQuotaUi();
     }
   }
+
   if (els.refreshQuotaBtn) els.refreshQuotaBtn.addEventListener('click', () => fetchQuotaStatus(true));
+  connectQuotaStream();
   fetchQuotaStatus(false);
-  setInterval(() => { if (!document.hidden) renderQuotaUi(); }, 15000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) renderQuotaUi(); });
+  setInterval(() => { if (!document.hidden && latestQuotaState) renderQuotaUi(); }, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      connectQuotaStream();
+      renderQuotaUi();
+    }
+  });
 
   // [CARBON-CHECK: P2-ui] Live RAM/Swap Header Chip & Manual Override (Page Visibility paused)
   function applyHardwareProfileUi(d) {

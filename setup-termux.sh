@@ -89,6 +89,22 @@ fi
 EOF
 chmod +x "$BIN_DIR/,agy"
 
+# 5. Create 1-Tap Home Screen shortcut for Termux:Widget (real 1-tap start + open browser)
+if [ "$IN_UBUNTU" -eq 0 ] && [ -d "/data/data/com.termux" ]; then
+  mkdir -p "$HOME/.shortcuts"
+  cat << 'WIDGET_EOF' > "$HOME/.shortcuts/Pocket-AGY.sh"
+#!/data/data/com.termux/files/usr/bin/bash
+,web --bg
+for _i in 1 2 3 4 5 6 7 8; do
+  (true < /dev/tcp/127.0.0.1/3000) 2>/dev/null && break
+  sleep 0.5
+done
+termux-open-url "http://127.0.0.1:3000" 2>/dev/null || am start -a android.intent.action.VIEW -d "http://127.0.0.1:3000" >/dev/null 2>&1 || true
+WIDGET_EOF
+  chmod +x "$HOME/.shortcuts/Pocket-AGY.sh"
+  echo "✅ Created Termux:Widget 1-tap shortcut: ~/.shortcuts/Pocket-AGY.sh"
+fi
+
 echo ""
 echo "✅ Setup complete!"
 echo "   • Chạy Web UI:  ,web   (hoặc nền: ,web --bg | tắt: ,web --stop)"
