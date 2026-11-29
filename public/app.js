@@ -5226,8 +5226,16 @@
     minDurationSec: 8,
   };
 
+  // [CARBON-CHECK: P1-env] Hide Termux-specific controls when running on Desktop PC
   function applyTaskNotifyUi(data) {
     if (!data || data.available === false) {
+      if (data && data.isDesktopPc) {
+        if (els.toggleTaskNotifyBtn) els.toggleTaskNotifyBtn.style.display = 'none';
+        if (els.testTaskNotifyBtn) els.testTaskNotifyBtn.style.display = 'none';
+        if (els.taskNotifyOptionsRow) els.taskNotifyOptionsRow.style.display = 'none';
+        if (els.taskNotifyStatusText) els.taskNotifyStatusText.textContent = '🖥️ PC Mode (Termux:API off)';
+        return;
+      }
       els.taskNotifyStatusText.textContent = '🔔 Báo khi xong việc: Cần cài gói termux-api';
       els.toggleTaskNotifyBtn.textContent = 'Chưa có Termux:API';
       els.toggleTaskNotifyBtn.disabled = true;
@@ -5345,6 +5353,11 @@
 
   function applyQuickNotifyUi(data) {
     if (!data || data.available === false) {
+      if (data && data.isDesktopPc) {
+        if (els.toggleQuickNotifyBtn) els.toggleQuickNotifyBtn.style.display = 'none';
+        if (els.quickNotifyStatusText) els.quickNotifyStatusText.textContent = '🖥️ PC Mode (Quick Notify off)';
+        return;
+      }
       els.quickNotifyStatusText.textContent = '📲 Giao lệnh nhanh: Cần cài gói termux-api';
       els.toggleQuickNotifyBtn.textContent = 'Chưa có Termux:API';
       els.toggleQuickNotifyBtn.disabled = true;
