@@ -19,6 +19,7 @@ const PRECACHE_ASSETS = [
   '/features.css',
   '/marked.min.js',
   '/app.js',
+  '/app-tabs.js',
   '/app-thinking.js',
   '/app-models-subagents.js',
   '/app-stream.js',
