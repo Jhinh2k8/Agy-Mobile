@@ -12,6 +12,7 @@ const { spawn } = require('node:child_process');
 const supervisor = require('./lib/supervisor');
 const { TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel, HARDWARE_PROFILES, resolveHardwareProfile } = require('./lib/model-tier');
 const { createQuotaTracker } = require('./lib/quota-tracker');
+const { createAccountManager } = require('./lib/account-manager');
 
 // Chạy `node server.js` trực tiếp -> thành supervisor giữ tiến trình cha sống,
 // còn server thật chạy ở tiến trình con (để restart không bị proot --kill-on-exit dọn mất).
@@ -836,6 +837,8 @@ function syncHardwareLimits(forceOverride = null) {
 syncHardwareLimits();
 // [CARBON-CHECK: P3-event-sync] Event-Driven Quota Sync (boot, turn_done, account_switch, manual)
 const quotaTracker = createQuotaTracker({ dataDir: DATA_DIR, resolveAgyBin, buildChildEnv });
+// [CARBON-CHECK: P4-server-init] Multi-Account & OAuth Manager
+const accountManager = createAccountManager();
 if (!process.env.POCKET_AGY_BIN) {
   const bq = setTimeout(() => { quotaTracker.refreshQuota({ reason: 'server_boot' }).catch(() => {}); }, 1200);
   if (typeof bq.unref === 'function') bq.unref();
@@ -3296,6 +3299,23 @@ const server = http.createServer((req, res) => {
   // Clipboard & Notifications
   // [CARBON-CHECK: P2-api] GET/POST /api/system/hardware for RAM chip & Manual Override
     // [CARBON-CHECK: P3-api] GET /api/quota & POST /api/quota/refresh
+    // [CARBON-CHECK: P4-api] Multi-Account Hot-Swap & Web OAuth endpoints
+    if (req.method === 'GET' && pathname === '/api/accounts') {
+      return sendJson(res, 200, { ok: true, ...accountManager.getStatus() });
+    }
+    if (req.method === 'POST' && pathname === '/api/accounts/create') {
+      return readJsonBody(req).then((b) => sendJson(res, 200, { ok: true, ...accountManager.createProfile({ label: b && b.label }) })).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+    }
+    if (req.method === 'POST' && pathname === '/api/accounts/switch') {
+      return readJsonBody(req).then((b) => accountManager.hotSwapAccount({ targetProfileId: b && b.profileId, agyRunner, quotaTracker })).then((st) => sendJson(res, 200, { ok: true, ...st })).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+    }
+    if (req.method === 'POST' && pathname === '/api/accounts/oauth/start') {
+      const st = accountManager.startOAuthLogin({ resolveAgyBin, buildChildEnv, onComplete: () => quotaTracker.refreshQuota({ reason: 'oauth_done', force: true }).catch(() => {}) });
+      return sendJson(res, 200, { ok: true, ...st });
+    }
+    if (req.method === 'POST' && pathname === '/api/accounts/oauth/callback') {
+      return readJsonBody(req).then((b) => sendJson(res, 200, accountManager.submitOAuthCallback({ codeOrUrl: b && b.codeOrUrl }))).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+    }
     if (req.method === 'GET' && pathname === '/api/quota') {
       const st = quotaTracker.getState();
       if (!st.updatedAt && !process.env.POCKET_AGY_BIN) quotaTracker.refreshQuota({ reason: 'first_get' }).catch(() => {});

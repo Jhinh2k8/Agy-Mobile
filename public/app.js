@@ -340,7 +340,14 @@
     cleanupAttachmentsBtn: document.getElementById('cleanupAttachmentsBtn'),
     copyAttachToCwdToggle: document.getElementById('copyAttachToCwdToggle'),
     taskNotifyBox: document.getElementById('taskNotifyBox'),
-    quotaChipBadge: document.getElementById('quotaChipBadge'),
+    accountSelect: document.getElementById('accountSelect'),
+  addAccountBtn: document.getElementById('addAccountBtn'),
+  startOAuthBtn: document.getElementById('startOAuthBtn'),
+  oauthFlowBox: document.getElementById('oauthFlowBox'),
+  openOAuthUrlBtn: document.getElementById('openOAuthUrlBtn'),
+  oauthCallbackInput: document.getElementById('oauthCallbackInput'),
+  submitOAuthBtn: document.getElementById('submitOAuthBtn'),
+  quotaChipBadge: document.getElementById('quotaChipBadge'),
   quotaGeminiText: document.getElementById('quotaGeminiText'),
   quotaThirdPartyText: document.getElementById('quotaThirdPartyText'),
   quotaFallbackBanner: document.getElementById('quotaFallbackBanner'),
@@ -5233,6 +5240,48 @@
     tts: false,
     minDurationSec: 8,
   };
+
+  // [CARBON-CHECK: P4-ui] Multi-Account Hot-Swap & Web OAuth UI
+  function renderAccountsUi(d) {
+    if (!d || !Array.isArray(d.profiles)) return;
+    if (els.accountSelect) {
+      els.accountSelect.innerHTML = d.profiles.map((p) => `<option value="${p.id}">${p.label}${p.hasCredentials ? ' ✓' : ' (Chưa login)'}</option>`).join('');
+      if (d.activeProfileId) els.accountSelect.value = d.activeProfileId;
+    }
+    if (els.oauthFlowBox && d.oauth) {
+      els.oauthFlowBox.style.display = d.oauth.running ? 'flex' : 'none';
+      if (els.openOAuthUrlBtn && d.oauth.authUrl) els.openOAuthUrlBtn.href = d.oauth.authUrl;
+    }
+  }
+  async function fetchAccountsStatus() {
+    try { const r = await fetch('/api/accounts', { cache: 'no-store' }); if (r.ok) renderAccountsUi(await r.json()); } catch {}
+  }
+  if (els.accountSelect) els.accountSelect.addEventListener('change', async () => {
+    try {
+      const r = await fetch('/api/accounts/switch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profileId: els.accountSelect.value }) });
+      if (r.ok) { renderAccountsUi(await r.json()); fetchQuotaStatus(true); }
+    } catch {}
+  });
+  if (els.addAccountBtn) els.addAccountBtn.addEventListener('click', async () => {
+    const lbl = window.prompt('Tên tài khoản mới (Lưu ý: Dùng Gmail độc lập ngoài Google Family Group):');
+    if (!lbl) return;
+    try { const r = await fetch('/api/accounts/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: lbl }) }); if (r.ok) renderAccountsUi(await r.json()); } catch {}
+  });
+  if (els.startOAuthBtn) els.startOAuthBtn.addEventListener('click', async () => {
+    try {
+      const r = await fetch('/api/accounts/oauth/start', { method: 'POST' });
+      if (r.ok) { renderAccountsUi(await r.json()); if (els.oauthFlowBox) els.oauthFlowBox.style.display = 'flex'; setTimeout(fetchAccountsStatus, 1800); }
+    } catch {}
+  });
+  if (els.submitOAuthBtn) els.submitOAuthBtn.addEventListener('click', async () => {
+    const val = els.oauthCallbackInput ? els.oauthCallbackInput.value.trim() : '';
+    if (!val) return;
+    try {
+      const r = await fetch('/api/accounts/oauth/callback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codeOrUrl: val }) });
+      if (r.ok) { if (els.oauthCallbackInput) els.oauthCallbackInput.value = ''; setTimeout(() => { fetchAccountsStatus(); fetchQuotaStatus(true); }, 1200); }
+    } catch {}
+  });
+  fetchAccountsStatus();
 
   // [CARBON-CHECK: P3-ui] Event-Driven Quota UI & Live Countdown (Page Visibility paused)
   let latestQuotaState = null;
