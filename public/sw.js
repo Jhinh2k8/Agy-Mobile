@@ -19,6 +19,7 @@ const PRECACHE_ASSETS = [
   '/features.css',
   '/marked.min.js',
   '/app.js',
+  '/app-markdown.js',
   '/i18n.js',
   '/ui-customizer.js',
   '/icon-192.png',

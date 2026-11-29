@@ -654,7 +654,7 @@ const server = http.createServer((req, res) => {
     uiManager.serveCachedPublicFile(req, res, 'marked.min.js', { 'Cache-Control': 'public, max-age=86400' });
     return;
   }
-  if (isGetOrHead && (pathname === '/app.css' || pathname === '/features.css' || pathname === '/app.js' || pathname === '/ui-customizer.js')) {
+  if (isGetOrHead && (pathname === '/app.css' || pathname === '/features.css' || pathname === '/app.js' || pathname === '/ui-customizer.js' || /^\/app-[a-z0-9-]+\.js$/.test(pathname))) {
     uiManager.serveCachedPublicFile(req, res, pathname.slice(1));
     return;
   }
