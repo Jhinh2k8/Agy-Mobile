@@ -798,6 +798,7 @@ function resolveSubagentExecutionProfile(subagent, { fallbackCwd, tabModel = 'Au
 }
 
 function rewarmWorkerForSlot({ tabId, subagentHandle, cwd, model, mode, effort, disableSlashCommands = false }) {
+  // [CARBON-CHECK: v1.1.2-fix2] Skip AGY warm worker for free/*
   if (freeTgpt.isFreeModel(model)) return false;
   const tabMeta = tabsStore.getTabMeta(tabId);
   if (!tabMeta) return false;
@@ -2083,7 +2084,7 @@ async function handlePostChat(req, res) {
       tabTitle: updatedTabMeta ? updatedTabMeta.title : '',
       subagent: subagentMeta, userMessageId, coord: coordSummaryNow,
     });
-    freeTgpt.runFreeTgptTurn({ turnRecord, prompt: displayPrompt || effectivePromptForAgy, cwd: executionCwd, model, tabsStore, execRegistry, emitTurnEvent });
+    /* [CARBON-CHECK: v1.1.1] */ freeTgpt.runFreeTgptTurn({ turnRecord, prompt: displayPrompt || effectivePromptForAgy, cwd: executionCwd, model, tabsStore, execRegistry, emitTurnEvent });
     return;
   }
 
@@ -2444,7 +2445,7 @@ async function handlePostBtwStop(req, res) {
   });
 }
 
-async function handlePostBtw(req, res) {
+async function /* [CARBON-CHECK: v1.1.2] */ handlePostBtw(req, res) {
   let body;
   try {
     body = await readJsonBody(req);

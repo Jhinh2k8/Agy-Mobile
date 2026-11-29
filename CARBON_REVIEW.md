@@ -1,0 +1,21 @@
+# CARBON REVIEW & HANDOFF INDEX
+
+Quick index for gemini-4-carbon to review all manual changes since v1.1 without full-repo scans.
+
+## 1. Fast Lookup Commands
+- Find all code anchors: `rg -n "CARBON-CHECK" lib/ server.js public/ tests/`
+- Full diff since pre-v1.1.1 (`4ed38f1`): `git --no-pager diff 4ed38f1..HEAD -- lib/ server.js`
+- Commit `66e6140` (tag `v1.1.1`): `git --no-pager show 66e6140`
+- Commit `4f4d61e` (tag `v1.1.2`): `git --no-pager show 4f4d61e`
+
+## 2. Completed Changes (100% Pass verify-e2e.js)
+- **v1.1.1 (`66e6140`)**: Added `lib/free-tgpt.js` (6 zero-key chat models + 2 safe tool agents without shell access + tab context memory + Braille spinner/tool line parser); integrated with `server.js`, `lib/model-tier.js`, `lib/subagents-store.js`.
+- **v1.1.2 (`4f4d61e`)**: Routed `/btw` side-questions in `server.js` to `freeTgpt.spawnBtwProcess` (with live RAM progress from `lib/btw-helper.js`) when `!process.env.POCKET_AGY_BIN`.
+- **v1.1.2-patch (4 fixes)**:
+  1. `[v1.1.2-fix1]` (`lib/free-tgpt.js`): Bound `turnRecord.cancelExecution` after `spawn` so Stop button kills `tgpt` (`SIGTERM` -> `SIGKILL`).
+  2. `[v1.1.2-fix2]` (`server.js`): Guarded `rewarmWorkerForSlot` with `if (freeTgpt.isFreeModel(model)) return false;` to prevent spawning unused AGY warm workers.
+  3. `[v1.1.2-fix3]` (`lib/free-tgpt.js`): Skipped duplicate tab history fetch when `isSubagentTurn` is true, and stripped current user prompt via both `displayPrompt` and `cleanPrompt`.
+  4. `[v1.1.2-fix4]` (`lib/free-tgpt.js`): Added 120s `idleTimer` to auto-terminate hung free provider sockets.
+
+## 3. v1.2 Phases Log
+- *(Appended per phase with `[CARBON-CHECK: P1..P5]` anchors)*
