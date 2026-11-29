@@ -52,6 +52,7 @@
               </div>
             </div>
             <div class="header-actions">
+      <select id="langSelect" class="select-sm" style="max-width:74px;padding:2px 4px;font-size:11px;" title="Language"><option value="vi">🇻🇳 VI</option><option value="en">🇺🇸 EN</option><option value="zh">🇨🇳 ZH</option><option value="ja">🇯🇵 JA</option><option value="es">🇪🇸 ES</option><option value="ru">🇷🇺 RU</option></select>
       <span class="slot-pill" id="quotaChipBadge" title="Unified Gemini &amp; Third-Party Quota">🔋 G:--% | C:--%</span>
       <span class="slot-pill" id="ramChipBadge" title="RAM / Slots">🧠 --G (2/2)</span>
               <button type="button" class="btn btn-new-session header-new-btn" id="newSessionTopBtn" title="Làm mới phiên của Tab hiện tại">
@@ -262,6 +263,24 @@
                 <option value="6/6">PC Mode (6/6)</option>
               </select>
             </div>
+            <!-- [CARBON-CHECK: P5-wakelock-ui] Termux Wake-Lock toggle (hidden on Desktop PC) -->
+            <!-- [CARBON-CHECK: P5-lan-ui] LAN-Only PIN Lock & Pure SVG QR Code -->
+            <div style="width:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span id="lanSecurityStatusText">📡 LAN PIN (Bypass 127.0.0.1): Đang tắt</span>
+                <button id="toggleLanQrBtn" type="button" class="btn-xs">📱 Mã QR SVG</button>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <input id="lanPinInput" type="password" inputmode="numeric" maxlength="6" placeholder="PIN LAN 4-6 số" style="width:120px;padding:4px 6px;font-size:12px;" />
+                <button id="saveLanPinBtn" type="button" class="btn-xs">🔐 Đặt/Mở PIN</button>
+                <button id="disableLanPinBtn" type="button" class="btn-xs">Tắt PIN</button>
+              </div>
+              <div id="lanQrBox" style="display:none;align-items:center;gap:10px;padding:6px;border-radius:6px;background:rgba(15,23,42,0.5);"></div>
+            </div>
+            <div id="wakeLockRow" style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
+              <span id="wakeLockStatusText">🔒 Wake-Lock (Chống Android ngủ nền): Đang tắt</span>
+              <button id="toggleWakeLockBtn" type="button" class="btn-xs">⚡ Bật Wake-Lock</button>
+            </div>
             <span id="taskNotifyStatusText">🔔 Báo khi xong việc: Đang kiểm tra...</span>
             <div style="display:flex;align-items:center;gap:6px;">
               <button type="button" class="btn-xs" id="testTaskNotifyBtn" title="Bắn thử thông báo mẫu lên điện thoại">🔔 Thử</button>
@@ -320,6 +339,11 @@
         </div>
       </div>
     </header>
+  <!-- [CARBON-CHECK: P5-pwa-autoboot] PWA Instant Auto-Boot Banner when server is offline -->
+  <div id="pwaBootBanner" style="display:none;padding:10px 14px;background:rgba(239,68,68,0.18);border-bottom:1px solid rgba(239,68,68,0.45);align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+    <span style="font-size:13px;color:#fca5a5;">⚠️ Server Termux đang tắt hoặc ngủ đông</span>
+    <a id="pwaAutoBootBtn" href="intent:#Intent;component=com.termux/.app.RunCommandService;S.com.termux.RUN_COMMAND_PATH=/data/data/com.termux/files/usr/bin/,web;S.com.termux.RUN_COMMAND_ARGUMENTS=--bg;end" class="btn-xs" style="background:#10b981;color:#fff;font-weight:700;padding:6px 12px;text-decoration:none;border-radius:6px;">⚡ BẬT SERVER NGAY (1 CHẠM)</a>
+  </div>
 
     <!-- Khung chat chính -->
     <main class="chat-viewport" id="chatViewport">

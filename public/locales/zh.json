@@ -1,0 +1,17 @@
+{
+  "langName": "🇨🇳 简体中文",
+  "newTab": "+ 新标签页",
+  "send": "发送",
+  "stop": "停止",
+  "refreshQuota": "🔄 刷新配额",
+  "accountLabel": "👤 AGY 账号:",
+  "addAccount": "+ 添加",
+  "oauthBtn": "🔑 OAuth 登录",
+  "openGoogleLogin": "🔑 打开 Google 登录页面",
+  "confirmBtn": "确认",
+  "qrBtn": "📱 SVG 二维码",
+  "setPinBtn": "🔐 设置/解锁 PIN",
+  "disablePinBtn": "关闭 PIN",
+  "bootServerNow": "⚡ 一键启动服务器",
+  "serverOffline": "⚠️ Termux 服务器已关闭或处于休眠状态"
+}

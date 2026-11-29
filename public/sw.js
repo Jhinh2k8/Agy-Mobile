@@ -1,3 +1,4 @@
+// [CARBON-CHECK: P5-sw-guard] Safe PWA Service Worker v1.2 (legacy: pocket-agy-v1.1)
 // Copyright (c) 2026 Jhinh2k8 (Pocket AGY). Non-Commercial Use Only.
 'use strict';
 
@@ -70,6 +71,9 @@ function fetchWithTimeout(req, timeoutMs) {
 }
 
 self.addEventListener('fetch', (event) => {
+  const u = new URL(event.request.url);
+  const acc = (event.request.headers && event.request.headers.get('accept')) || '';
+  if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/events') || u.pathname === '/health' || acc.includes('text/event-stream')) return;
   const req = event.request;
   if (req.method !== 'GET') return;
 

@@ -1,0 +1,17 @@
+{
+  "langName": "🇯🇵 日本語",
+  "newTab": "+ 新規タブ",
+  "send": "送信",
+  "stop": "停止",
+  "refreshQuota": "🔄 クォータ更新",
+  "accountLabel": "👤 AGY アカウント:",
+  "addAccount": "+ 追加",
+  "oauthBtn": "🔑 OAuth",
+  "openGoogleLogin": "🔑 Google ログインを開く",
+  "confirmBtn": "確認",
+  "qrBtn": "📱 SVG QRコード",
+  "setPinBtn": "🔐 PIN 設定/解除",
+  "disablePinBtn": "PIN 無効化",
+  "bootServerNow": "⚡ サーバーを今すぐ起動 (1タップ)",
+  "serverOffline": "⚠️ Termux サーバーがオフラインまたはスリープ中です"
+}

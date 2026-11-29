@@ -1,0 +1,17 @@
+{
+  "langName": "🇺🇸 English",
+  "newTab": "+ New Tab",
+  "send": "Send",
+  "stop": "Stop",
+  "refreshQuota": "🔄 Refresh Quota",
+  "accountLabel": "👤 AGY Account:",
+  "addAccount": "+ Add",
+  "oauthBtn": "🔑 OAuth",
+  "openGoogleLogin": "🔑 Open Google Sign-In",
+  "confirmBtn": "Confirm",
+  "qrBtn": "📱 SVG QR Code",
+  "setPinBtn": "🔐 Set/Unlock PIN",
+  "disablePinBtn": "Disable PIN",
+  "bootServerNow": "⚡ BOOT SERVER NOW (1-TAP)",
+  "serverOffline": "⚠️ Termux Server is offline or in deep-sleep"
+}

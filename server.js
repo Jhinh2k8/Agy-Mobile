@@ -13,6 +13,7 @@ const supervisor = require('./lib/supervisor');
 const { TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel, HARDWARE_PROFILES, resolveHardwareProfile } = require('./lib/model-tier');
 const { createQuotaTracker } = require('./lib/quota-tracker');
 const { createAccountManager } = require('./lib/account-manager');
+const { createLanSecurityManager } = require('./lib/lan-security');
 
 // Chạy `node server.js` trực tiếp -> thành supervisor giữ tiến trình cha sống,
 // còn server thật chạy ở tiến trình con (để restart không bị proot --kill-on-exit dọn mất).
@@ -839,6 +840,17 @@ syncHardwareLimits();
 const quotaTracker = createQuotaTracker({ dataDir: DATA_DIR, resolveAgyBin, buildChildEnv });
 // [CARBON-CHECK: P4-server-init] Multi-Account & OAuth Manager
 const accountManager = createAccountManager();
+// [CARBON-CHECK: P5-lan-init] LAN-Only PIN Lock & Pure SVG QR Manager
+const lanSecurity = createLanSecurityManager({ dataDir: DATA_DIR, port: PORT });
+// [CARBON-CHECK: P5-deep-sleep] 30-min Deep-Sleep idle warm-pool flush & Wake-Lock state
+let lastActivityTs = Date.now();
+let wakeLockActive = false;
+const deepSleepTimer = setInterval(() => {
+  if (Date.now() - lastActivityTs >= 30 * 60 * 1000 && typeof agyRunner.flushIdleWarmWorkers === 'function') {
+    agyRunner.flushIdleWarmWorkers('deep_sleep_30m');
+  }
+}, 60000);
+if (typeof deepSleepTimer.unref === 'function') deepSleepTimer.unref();
 if (!process.env.POCKET_AGY_BIN) {
   const bq = setTimeout(() => { quotaTracker.refreshQuota({ reason: 'server_boot' }).catch(() => {}); }, 1200);
   if (typeof bq.unref === 'function') bq.unref();
@@ -3300,6 +3312,51 @@ const server = http.createServer((req, res) => {
   // [CARBON-CHECK: P2-api] GET/POST /api/system/hardware for RAM chip & Manual Override
     // [CARBON-CHECK: P3-api] GET /api/quota & POST /api/quota/refresh
     // [CARBON-CHECK: P4-api] Multi-Account Hot-Swap & Web OAuth endpoints
+    lastActivityTs = Date.now();
+    // [CARBON-CHECK: P5-wakelock-api] GET/POST /api/system/wakelock
+    // [CARBON-CHECK: P5-lan-api] LAN PIN Guard (bypasses 127.0.0.1) & QR endpoints
+    // [CARBON-CHECK: P5-i18n-routes] Serve /i18n.js and lazy-loaded /locales/*.json
+    if (req.method === 'GET' && pathname === '/i18n.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      return res.end(fs.readFileSync(path.join(PUBLIC_DIR, 'i18n.js')));
+    }
+    if (req.method === 'GET' && /^\/locales\/(vi|en|zh|ja|es|ru)\.json$/.test(pathname)) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(fs.readFileSync(path.join(PUBLIC_DIR, pathname)));
+    }
+    if (req.method === 'GET' && pathname === '/api/lan/status') {
+      return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
+    }
+    if (req.method === 'POST' && pathname === '/api/lan/verify') {
+      return readJsonBody(req).then((b) => {
+        const v = lanSecurity.verifyPin(req, b && b.pin);
+        if (!v.ok) return sendJson(res, 403, v);
+        res.setHeader('Set-Cookie', v.cookie);
+        return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
+      }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+    }
+    if (pathname.startsWith('/api/') && !lanSecurity.getStatus(req).authenticated) {
+      return sendJson(res, 401, { ok: false, lanPinRequired: true, error: 'Yêu cầu nhập mã PIN mạng LAN.' });
+    }
+    if (req.method === 'POST' && pathname === '/api/lan/pin') {
+      return readJsonBody(req).then((b) => {
+        lanSecurity.setPin({ enabled: Boolean(b && b.enabled), pin: b && b.pin });
+        return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
+      }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+    }
+    if (req.method === 'GET' && pathname === '/api/system/wakelock') {
+      return sendJson(res, 200, { ok: true, active: wakeLockActive, isTermux: !require('./lib/termux-bridge').isDesktopNoopMode() });
+    }
+    if (req.method === 'POST' && pathname === '/api/system/wakelock') {
+      return readJsonBody(req).then((b) => {
+        wakeLockActive = Boolean(b && b.active);
+        if (!require('./lib/termux-bridge').isDesktopNoopMode()) {
+          const bin = '/data/data/com.termux/files/usr/bin/' + (wakeLockActive ? 'termux-wake-lock' : 'termux-wake-unlock');
+          try { if (fs.existsSync(bin)) spawn(bin, [], { stdio: 'ignore', detached: true }).unref(); } catch {}
+        }
+        return sendJson(res, 200, { ok: true, active: wakeLockActive });
+      }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+    }
     if (req.method === 'GET' && pathname === '/api/accounts') {
       return sendJson(res, 200, { ok: true, ...accountManager.getStatus() });
     }

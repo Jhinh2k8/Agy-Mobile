@@ -1,0 +1,17 @@
+{
+  "langName": "🇪🇸 Español",
+  "newTab": "+ Nueva Pestaña",
+  "send": "Enviar",
+  "stop": "Detener",
+  "refreshQuota": "🔄 Actualizar Cuota",
+  "accountLabel": "👤 Cuenta AGY:",
+  "addAccount": "+ Añadir",
+  "oauthBtn": "🔑 OAuth",
+  "openGoogleLogin": "🔑 Abrir inicio de sesión de Google",
+  "confirmBtn": "Confirmar",
+  "qrBtn": "📱 Código QR SVG",
+  "setPinBtn": "🔐 Fijar/Desbloquear PIN",
+  "disablePinBtn": "Desactivar PIN",
+  "bootServerNow": "⚡ INICIAR SERVIDOR AHORA (1 TOQUE)",
+  "serverOffline": "⚠️ El servidor Termux está apagado o en suspensión"
+}

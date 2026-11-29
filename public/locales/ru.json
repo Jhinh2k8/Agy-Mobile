@@ -1,0 +1,17 @@
+{
+  "langName": "🇷🇺 Русский",
+  "newTab": "+ Новая вкладка",
+  "send": "Отправить",
+  "stop": "Стоп",
+  "refreshQuota": "🔄 Обновить квоту",
+  "accountLabel": "👤 Аккаунт AGY:",
+  "addAccount": "+ Добавить",
+  "oauthBtn": "🔑 OAuth",
+  "openGoogleLogin": "🔑 Открыть вход через Google",
+  "confirmBtn": "Подтвердить",
+  "qrBtn": "📱 SVG QR-код",
+  "setPinBtn": "🔐 Задать/Ввести PIN",
+  "disablePinBtn": "Откл. PIN",
+  "bootServerNow": "⚡ ЗАПУСТИТЬ СЕРВЕР (1 КАСАНИЕ)",
+  "serverOffline": "⚠️ Сервер Termux выключен или в спящем режиме"
+}

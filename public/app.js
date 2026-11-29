@@ -340,7 +340,18 @@
     cleanupAttachmentsBtn: document.getElementById('cleanupAttachmentsBtn'),
     copyAttachToCwdToggle: document.getElementById('copyAttachToCwdToggle'),
     taskNotifyBox: document.getElementById('taskNotifyBox'),
-    accountSelect: document.getElementById('accountSelect'),
+    lanSecurityStatusText: document.getElementById('lanSecurityStatusText'),
+  toggleLanQrBtn: document.getElementById('toggleLanQrBtn'),
+  lanPinInput: document.getElementById('lanPinInput'),
+  saveLanPinBtn: document.getElementById('saveLanPinBtn'),
+  disableLanPinBtn: document.getElementById('disableLanPinBtn'),
+  lanQrBox: document.getElementById('lanQrBox'),
+  pwaBootBanner: document.getElementById('pwaBootBanner'),
+  pwaAutoBootBtn: document.getElementById('pwaAutoBootBtn'),
+  wakeLockRow: document.getElementById('wakeLockRow'),
+  wakeLockStatusText: document.getElementById('wakeLockStatusText'),
+  toggleWakeLockBtn: document.getElementById('toggleWakeLockBtn'),
+  accountSelect: document.getElementById('accountSelect'),
   addAccountBtn: document.getElementById('addAccountBtn'),
   startOAuthBtn: document.getElementById('startOAuthBtn'),
   oauthFlowBox: document.getElementById('oauthFlowBox'),
@@ -5240,6 +5251,83 @@
     tts: false,
     minDurationSec: 8,
   };
+
+  // [CARBON-CHECK: P5-lan-ui] LAN-Only PIN Lock & Pure SVG QR UI
+  let lanState = null;
+  function renderLanUi(d) {
+    if (!d) return;
+    lanState = d;
+    const url = (d.lanUrls && d.lanUrls[0]) || 'http://127.0.0.1:3000';
+    if (els.lanSecurityStatusText) {
+      els.lanSecurityStatusText.textContent = `📡 LAN (${url}): ${d.pinEnabled ? '🔐 Đã khóa PIN' : 'Đang mở (Bypass 127.0.0.1)'}`;
+    }
+    if (els.lanQrBox && d.qrSvg) {
+      els.lanQrBox.innerHTML = `${d.qrSvg}<div style="font-size:12px;"><div><b>Quét kết nối LAN:</b></div><div style="color:#38bdf8;word-break:break-all;">${url}</div></div>`;
+    }
+  }
+  async function fetchLanStatus() {
+    try { const r = await fetch('/api/lan/status', { cache: 'no-store' }); if (r.ok) renderLanUi(await r.json()); } catch {}
+  }
+  if (els.toggleLanQrBtn) els.toggleLanQrBtn.addEventListener('click', () => {
+    if (els.lanQrBox) els.lanQrBox.style.display = els.lanQrBox.style.display === 'none' ? 'flex' : 'none';
+  });
+  if (els.saveLanPinBtn) els.saveLanPinBtn.addEventListener('click', async () => {
+    const pin = els.lanPinInput ? els.lanPinInput.value.trim() : '';
+    const isVerify = lanState && !lanState.isLocal && !lanState.authenticated;
+    try {
+      const r = await fetch(isVerify ? '/api/lan/verify' : '/api/lan/pin', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(isVerify ? { pin } : { enabled: true, pin }),
+      });
+      const d = await r.json();
+      if (!r.ok) { window.alert(d.error || 'Lỗi PIN LAN'); return; }
+      if (els.lanPinInput) els.lanPinInput.value = '';
+      renderLanUi(d);
+    } catch {}
+  });
+  if (els.disableLanPinBtn) els.disableLanPinBtn.addEventListener('click', async () => {
+    try {
+      const r = await fetch('/api/lan/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
+      if (r.ok) renderLanUi(await r.json());
+    } catch {}
+  });
+  fetchLanStatus();
+
+  // [CARBON-CHECK: P5-pwa-wakelock-ui] 500ms /health PWA Auto-Boot & Termux Wake-Lock toggle
+  let wakeLockOn = false;
+  function renderWakeLockUi(d) {
+    if (!d) return;
+    if (d.isTermux === false && els.wakeLockRow) { els.wakeLockRow.style.display = 'none'; return; }
+    wakeLockOn = Boolean(d.active);
+    if (els.wakeLockStatusText) els.wakeLockStatusText.textContent = wakeLockOn ? '🔒 Wake-Lock: 🟢 Đang giữ thức' : '🔒 Wake-Lock: Đang tắt (Tiết kiệm pin)';
+    if (els.toggleWakeLockBtn) els.toggleWakeLockBtn.textContent = wakeLockOn ? '✕ Tắt Wake-Lock' : '⚡ Bật Wake-Lock';
+  }
+  async function syncWakeLock(toggle = false) {
+    try {
+      const r = await fetch('/api/system/wakelock', toggle ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: !wakeLockOn }) } : { cache: 'no-store' });
+      if (r.ok) renderWakeLockUi(await r.json());
+    } catch {}
+  }
+  if (els.toggleWakeLockBtn) els.toggleWakeLockBtn.addEventListener('click', () => syncWakeLock(true));
+  async function checkPwaHealth() {
+    if (document.hidden) return;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 500);
+    try {
+      const r = await fetch('/health', { signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(t);
+      if (r.ok && els.pwaBootBanner) els.pwaBootBanner.style.display = 'none';
+    } catch {
+      clearTimeout(t);
+      if (els.pwaBootBanner) els.pwaBootBanner.style.display = 'flex';
+    }
+  }
+  if (els.pwaAutoBootBtn) els.pwaAutoBootBtn.addEventListener('click', () => {
+    const iv = setInterval(async () => { await checkPwaHealth(); if (els.pwaBootBanner && els.pwaBootBanner.style.display === 'none') { clearInterval(iv); window.location.reload(); } }, 1200);
+    setTimeout(() => clearInterval(iv), 15000);
+  });
+  syncWakeLock(false);
+  checkPwaHealth();
 
   // [CARBON-CHECK: P4-ui] Multi-Account Hot-Swap & Web OAuth UI
   function renderAccountsUi(d) {

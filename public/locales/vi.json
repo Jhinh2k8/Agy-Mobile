@@ -1,0 +1,17 @@
+{
+  "langName": "🇻🇳 Tiếng Việt",
+  "newTab": "+ Tab mới",
+  "send": "Gửi",
+  "stop": "Dừng",
+  "refreshQuota": "🔄 Làm mới Quota",
+  "accountLabel": "👤 Tài khoản AGY:",
+  "addAccount": "+ Thêm",
+  "oauthBtn": "🔑 OAuth",
+  "openGoogleLogin": "🔑 Mở trang Đăng nhập Google",
+  "confirmBtn": "Xác nhận",
+  "qrBtn": "📱 Mã QR SVG",
+  "setPinBtn": "🔐 Đặt/Mở PIN",
+  "disablePinBtn": "Tắt PIN",
+  "bootServerNow": "⚡ BẬT SERVER NGAY (1 CHẠM)",
+  "serverOffline": "⚠️ Server Termux đang tắt hoặc ngủ đông"
+}
