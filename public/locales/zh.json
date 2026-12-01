@@ -12,6 +12,6 @@
   "qrBtn": "📱 SVG 二维码",
   "setPinBtn": "🔐 设置/解锁 PIN",
   "disablePinBtn": "关闭 PIN",
-  "bootServerNow": "⚡ 一键启动服务器",
+  "bootServerNow": "📋 复制 ,web --bg 并等待服务器",
   "serverOffline": "⚠️ Termux 服务器已关闭或处于休眠状态"
 }

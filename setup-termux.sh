@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# [CARBON-CHECK: P5-setup-termux] One-click Termux/Ubuntu installer + ,web & ,agy aliases
+# One-click Termux/Ubuntu installer + ,web & ,agy aliases
 set -e
 
 echo "========================================="
@@ -48,7 +48,7 @@ mkdir -p "$BIN_DIR"
 cat << 'EOF' > "$BIN_DIR/,web"
 #!/usr/bin/env bash
 PORT="${PORT:-3000}"
-LOG_FILE="/tmp/pocket-agy.log"
+LOG_FILE="${TMPDIR:-/tmp}/pocket-agy.log"
 if [ "$1" = "--stop" ]; then
   pkill -f "pocket-agy/server.js" 2>/dev/null || pkill -f "node server.js" 2>/dev/null || true
   echo "🛑 Pocket AGY server stopped."

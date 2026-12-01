@@ -28,6 +28,7 @@ const {
   VALID_MODES,
   VALID_EFFORTS,
   ensureDirSync,
+  writeJsonAtomicSync,
   isSafeId,
   flushAllWrites,
   extractContextUsageFromStep,
@@ -272,7 +273,7 @@ function resolveSubagentExecutionProfile(subagent, { fallbackCwd, tabModel = 'Au
   };
 }
 
-// [CARBON-CHECK: P2-soft-throttle] Hardware profile manager & Low-RAM Anti-Conflict Guard
+// Hardware profile manager & Low-RAM Anti-Conflict Guard
 const HW_CONFIG_FILE = path.join(DATA_DIR, 'hardware-profile.json');
 let currentHwOverride = 'auto';
 try {
@@ -286,7 +287,7 @@ function syncHardwareLimits(forceOverride = null) {
   if (forceOverride !== null) {
     currentHwOverride = String(forceOverride || 'auto').trim().toLowerCase();
     try {
-      writeJsonAtomic(HW_CONFIG_FILE, { overrideMode: currentHwOverride });
+      writeJsonAtomicSync(HW_CONFIG_FILE, { overrideMode: currentHwOverride });
     } catch {}
   }
   const effectiveMode = isTestMockMode() && forceOverride === null ? 'auto' : currentHwOverride;
@@ -307,21 +308,20 @@ function syncHardwareLimits(forceOverride = null) {
   return hp;
 }
 syncHardwareLimits();
-// [CARBON-CHECK: P3-event-sync] Event-Driven Quota Sync (boot, turn_done, account_switch, manual)
+// Event-Driven Quota Sync (boot, turn_done, account_switch, manual)
 const quotaTracker = createQuotaTracker({ dataDir: DATA_DIR, resolveAgyBin, buildChildEnv });
-// [CARBON-CHECK: P4-server-init] Multi-Account & OAuth Manager
+// Multi-Account & OAuth Manager
 const accountManager = createAccountManager({
   accountsRoot: process.env.POCKET_AGY_ACCOUNTS_DIR || (process.env.POCKET_AGY_DATA_DIR ? path.join(DATA_DIR, 'accounts') : undefined),
   geminiDir: process.env.POCKET_AGY_GEMINI_DIR || undefined,
 });
-// [CARBON-CHECK: P5-lan-init] LAN-Only PIN Lock & Pure SVG QR Manager
+// LAN-Only PIN Lock & Pure SVG QR Manager
 const lanSecurity = createLanSecurityManager({ dataDir: DATA_DIR, port: PORT });
-// [CARBON-CHECK: P5-deep-sleep] 30-min Deep-Sleep idle warm-pool flush & Wake-Lock state
+// 30-min Deep-Sleep idle warm-pool flush & Wake-Lock state
 let lastActivityTs = Date.now();
 let wakeLockActive = false;
 const deepSleepTimer = setInterval(() => {
-  const snapNow = typeof execRegistry.slotSnapshot === 'function' ? execRegistry.slotSnapshot() : null;
-  const anyActive = snapNow ? ((snapNow.heavyActive || 0) + (snapNow.lightActive || 0) > 0) : false;
+  const anyActive = typeof execRegistry.activeTurnCount === 'function' ? execRegistry.activeTurnCount() > 0 : false;
   if (!anyActive && Date.now() - lastActivityTs >= 30 * 60 * 1000 && typeof agyRunner.flushIdleWarmWorkers === 'function') {
     agyRunner.flushIdleWarmWorkers('deep_sleep_30m');
   }
@@ -587,7 +587,7 @@ const server = http.createServer((req, res) => {
   const { pathname } = urlObj;
   const isGetOrHead = req.method === 'GET' || req.method === 'HEAD';
 
-  // [CARBON-CHECK: P5-i18n-routes] Serve /i18n.js and lazy-loaded /locales/*.json
+  // Serve /i18n.js and lazy-loaded /locales/*.json
   if (isGetOrHead && pathname === '/i18n.js') {
     try {
       const content = fs.readFileSync(path.join(PUBLIC_DIR, 'i18n.js'));
@@ -607,14 +607,28 @@ const server = http.createServer((req, res) => {
     }
   }
 
-  // [CARBON-CHECK: P5-lan-api] LAN PIN Guard (bypasses 127.0.0.1) & QR endpoints
+  if (isGetOrHead && pathname === '/health') {
+    const payload = JSON.stringify({
+      ok: true,
+      bootId: SERVER_BOOT_ID,
+      uptimeSec: Math.floor(process.uptime()),
+    });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Length': Buffer.byteLength(payload),
+    });
+    return res.end(req.method === 'HEAD' ? undefined : payload);
+  }
+
+  // LAN PIN Guard (bypasses 127.0.0.1) & QR endpoints
   if (req.method === 'GET' && pathname === '/api/lan/status') {
     return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
   }
   if (req.method === 'POST' && pathname === '/api/lan/verify') {
     return readJsonBody(req).then((b) => {
       const v = lanSecurity.verifyPin(req, b && b.pin);
-      if (!v.ok) return sendJson(res, 403, v);
+      if (!v.ok) return sendJson(res, v.locked ? 429 : 403, v);
       if (v.cookie) res.setHeader('Set-Cookie', v.cookie);
       return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req), authenticated: true });
     }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
@@ -630,8 +644,11 @@ const server = http.createServer((req, res) => {
         const v = lanSecurity.verifyPin(req, b && b.pin);
         if (v.ok && v.cookie) res.setHeader('Set-Cookie', v.cookie);
       }
+      return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
+    }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
+  }
 
-  // [CARBON-CHECK: P5-deep-sleep] Track only genuine user mutations/chat (ignore passive GET polling)
+  // Track only genuine user mutations/chat (ignore passive GET polling)
   if (
     req.method !== 'GET' &&
     req.method !== 'HEAD' &&
@@ -640,9 +657,6 @@ const server = http.createServer((req, res) => {
     pathname !== '/api/system/hardware'
   ) {
     lastActivityTs = Date.now();
-  }
-      return sendJson(res, 200, { ok: true, ...lanSecurity.getStatus(req) });
-    }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
   }
 
   // Static & PWA App Shell
@@ -931,10 +945,10 @@ const server = http.createServer((req, res) => {
   }
 
   // Clipboard & Notifications
-  // [CARBON-CHECK: P2-api] GET/POST /api/system/hardware for RAM chip & Manual Override
-    // [CARBON-CHECK: P3-api] GET /api/quota & POST /api/quota/refresh
-    // [CARBON-CHECK: P4-api] Multi-Account Hot-Swap & Web OAuth endpoints
-    // [CARBON-CHECK: P5-wakelock-api] GET/POST /api/system/wakelock
+  // GET/POST /api/system/hardware for RAM chip & Manual Override
+    // GET /api/quota & POST /api/quota/refresh
+    // Multi-Account Hot-Swap & Web OAuth endpoints
+    // GET/POST /api/system/wakelock
     if (req.method === 'GET' && pathname === '/api/system/wakelock') {
       return sendJson(res, 200, { ok: true, active: wakeLockActive, isTermux: !require('./lib/termux-bridge').isDesktopNoopMode() });
     }

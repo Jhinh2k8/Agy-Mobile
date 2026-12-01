@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Pocket AGY v1.1 — Main Frontend Controller
+ * Pocket AGY v1.2 — Main Frontend Controller
  * Hợp nhất logic Đa Tab, Cây Nhánh (Edit/Fork), Subagent, /btw, Điều phối đa Agent & Tối ưu Mobile/PWA.
  */
 (function () {
@@ -82,6 +82,19 @@
     newTabInDrawerBtn: document.getElementById('newTabInDrawerBtn'),
     tabsArchiveList: document.getElementById('tabsArchiveList'),
     openSubagentModalTopBtn: document.getElementById('openSubagentModalTopBtn'),
+    openOrchestratorModalBtn: document.getElementById('openOrchestratorModalBtn'),
+    orchestratorModalBackdrop: document.getElementById('orchestratorModalBackdrop'),
+    closeOrchestratorModalBtn: document.getElementById('closeOrchestratorModalBtn'),
+    orchRefreshBtn: document.getElementById('orchRefreshBtn'),
+    orchCwdLabel: document.getElementById('orchCwdLabel'),
+    orchWorkersDraftList: document.getElementById('orchWorkersDraftList'),
+    orchAddWorkerBtn: document.getElementById('orchAddWorkerBtn'),
+    orchLaunchBtn: document.getElementById('orchLaunchBtn'),
+    orchConflictsBox: document.getElementById('orchConflictsBox'),
+    orchPeersList: document.getElementById('orchPeersList'),
+    orchBoardMessages: document.getElementById('orchBoardMessages'),
+    orchMsgInput: document.getElementById('orchMsgInput'),
+    orchSendMsgBtn: document.getElementById('orchSendMsgBtn'),
     openSubagentsFromSettingsBtn: document.getElementById('openSubagentsFromSettingsBtn'),
     openCustomModelsBtn: document.getElementById('openCustomModelsBtn'),
     subagentModalBackdrop: document.getElementById('subagentModalBackdrop'),
@@ -1555,6 +1568,18 @@
   });
 
   const {
+    setOrchestratorModalOpen,
+    addDraftWorkerRow,
+    launchParallelWorkers,
+    refreshOrchestratorBoard,
+    sendBoardDirective,
+  } = window.__POCKET_AGY_MODULES.createOrchestrator({
+    els, state, showToast, toggleSettings, formatRelativeTime,
+    applyServerTabsIndex, setCachedTabMessages, switchTab,
+    executeTurnStreamForTab, resolveSubagentTag,
+  });
+
+  const {
     autoResizeBtwTextarea, syncBtwOverlayControls, ensureBtwHistoryLoaded,
     renderBtwOverlay, setBtwOverlayOpen, runBtwQuestion,
     stopActiveTabBtw, clearCurrentTabBtwHistory, handleBtwFromMainComposer,
@@ -2083,6 +2108,21 @@
   });
 
   // Subagents & Custom Models Modal events
+  els.openOrchestratorModalBtn.addEventListener('click', () => setOrchestratorModalOpen(true));
+  els.closeOrchestratorModalBtn.addEventListener('click', () => setOrchestratorModalOpen(false));
+  els.orchestratorModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.orchestratorModalBackdrop) setOrchestratorModalOpen(false);
+  });
+  els.orchRefreshBtn.addEventListener('click', () => refreshOrchestratorBoard());
+  els.orchAddWorkerBtn.addEventListener('click', () => addDraftWorkerRow());
+  els.orchLaunchBtn.addEventListener('click', () => launchParallelWorkers());
+  els.orchSendMsgBtn.addEventListener('click', () => sendBoardDirective());
+  els.orchMsgInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      sendBoardDirective();
+    }
+  });
   els.openSubagentModalTopBtn.addEventListener('click', () => setSubagentModalOpen(true, 'agents'));
   els.openSubagentsFromSettingsBtn.addEventListener('click', () => setSubagentModalOpen(true, 'agents'));
   els.openCustomModelsBtn.addEventListener('click', () => setSubagentModalOpen(true, 'models'));
@@ -2430,7 +2470,12 @@
     minDurationSec: 8,
   };
 
-  // [CARBON-CHECK: P5-lan-ui] LAN-Only PIN Lock & Pure SVG QR UI
+  function tI18n(key, fallback) {
+    const d = window.POCKET_AGY_I18N && window.POCKET_AGY_I18N.dict;
+    return d && typeof d[key] === 'string' && d[key] ? d[key] : fallback;
+  }
+
+  // LAN-Only PIN Lock & Pure SVG QR UI
   let lanState = null;
   let lanLockOverlayEl = null;
   function ensureLanLockOverlay(show) {
@@ -2495,12 +2540,12 @@
     lanState = d;
     const needAuth = Boolean(d.pinEnabled && !d.isLocal && !d.authenticated);
     ensureLanLockOverlay(needAuth);
-    const url = (d.lanUrls && d.lanUrls[0]) || 'http://127.0.0.1:3000';
+    const url = d.primaryUrl || (d.lanUrls && d.lanUrls[0]) || 'http://127.0.0.1:3000';
     if (els.lanSecurityStatusText) {
       els.lanSecurityStatusText.textContent = `📡 LAN (${url}): ${d.pinEnabled ? (needAuth ? '🔐 Cần nhập PIN' : '🔐 Đã khóa PIN') : 'Đang mở (Bypass 127.0.0.1)'}`;
     }
     if (els.saveLanPinBtn) {
-      els.saveLanPinBtn.textContent = needAuth ? '🔓 Mở khóa PIN' : '💾 Lưu PIN';
+      els.saveLanPinBtn.textContent = needAuth ? '🔓 Mở khóa PIN' : tI18n('setPinBtn', '💾 Lưu PIN');
     }
     if (els.disableLanPinBtn) {
       els.disableLanPinBtn.style.display = needAuth ? 'none' : '';
@@ -2550,7 +2595,7 @@
   });
   fetchLanStatus();
 
-  // [CARBON-CHECK: P5-pwa-wakelock-ui] /health PWA Auto-Boot & Termux Wake-Lock toggle
+  // /health PWA Auto-Boot & Termux Wake-Lock toggle
   let wakeLockOn = false;
   let pwaBootPollIv = null;
   let pwaBootPollStop = null;
@@ -2601,14 +2646,14 @@
     pwaBootPollStop = setTimeout(() => {
       if (pwaBootPollIv) { clearInterval(pwaBootPollIv); pwaBootPollIv = null; }
       pwaBootPollStop = null;
-      if (els.pwaAutoBootBtn) els.pwaAutoBootBtn.textContent = '📋 Copy ,web --bg & Chờ Server';
+      if (els.pwaAutoBootBtn) els.pwaAutoBootBtn.textContent = tI18n('bootServerNow', '📋 Copy ,web --bg & Chờ Server');
     }, 30000);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPwaHealth(); });
   syncWakeLock(false);
   checkPwaHealth();
 
-  // [CARBON-CHECK: P4-ui] Multi-Account Hot-Swap & Web OAuth UI
+  // Multi-Account Hot-Swap & Web OAuth UI
   let activeAccountId = '';
   let oauthEventSource = null;
   let oauthPollTimer = null;
@@ -2624,7 +2669,7 @@
       els.openOAuthUrlBtn.href = authUrl;
       els.openOAuthUrlBtn.style.pointerEvents = '';
       els.openOAuthUrlBtn.style.opacity = '1';
-      els.openOAuthUrlBtn.textContent = '🌐 Mở Link Google OAuth';
+      els.openOAuthUrlBtn.textContent = tI18n('openGoogleLogin', '🌐 Mở Link Google OAuth');
     } else {
       els.openOAuthUrlBtn.href = '#';
       els.openOAuthUrlBtn.style.pointerEvents = 'none';
@@ -2733,7 +2778,7 @@
     }
   });
 
-  if (els.createAccountBtn) els.createAccountBtn.addEventListener('click', async () => {
+  if (els.addAccountBtn) els.addAccountBtn.addEventListener('click', async () => {
     const lbl = window.prompt('Tên tài khoản mới (Lưu ý: Dùng Gmail độc lập ngoài Google Family Group):');
     if (!lbl || !lbl.trim()) return;
     try {
@@ -2777,7 +2822,7 @@
   });
   fetchAccountsStatus();
 
-  // [CARBON-CHECK: P3-ui] Real-Time SSE Quota UI & 1s Live Countdown (Page Visibility paused)
+  // Real-Time SSE Quota UI & 1s Live Countdown (Page Visibility paused)
   let latestQuotaState = null;
   let quotaRefreshing = false;
   let quotaBootRetries = 0;
@@ -2820,7 +2865,7 @@
     const q = latestQuotaState;
     if (els.refreshQuotaBtn) {
       els.refreshQuotaBtn.disabled = quotaRefreshing;
-      els.refreshQuotaBtn.textContent = quotaRefreshing ? '⏳ Đang đồng bộ...' : '↻ Cập nhật Quota';
+      els.refreshQuotaBtn.textContent = quotaRefreshing ? '⏳ Đang đồng bộ...' : tI18n('refreshQuota', '↻ Cập nhật Quota');
     }
     if (!q || !q.gemini) return;
     const gMin = q.geminiMinPct ?? '--';
@@ -2931,7 +2976,7 @@
     }
   });
 
-  // [CARBON-CHECK: P2-ui] Live RAM/Swap Header Chip & Manual Override (Page Visibility paused)
+  // Live RAM/Swap Header Chip & Manual Override (Page Visibility paused)
   function applyHardwareProfileUi(d) {
     if (!d || !d.profile) return;
     const p = d.profile, m = p.memory || {};
@@ -2956,7 +3001,7 @@
   setInterval(() => { if (!document.hidden) refreshHardwareStatus(); }, 25000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshHardwareStatus(); });
 
-  // [CARBON-CHECK: P1-env] Hide Termux-specific controls when running on Desktop PC
+  // Hide Termux-specific controls when running on Desktop PC
   function applyTaskNotifyUi(data) {
     if (!data || data.available === false) {
       if (data && data.isDesktopPc) {

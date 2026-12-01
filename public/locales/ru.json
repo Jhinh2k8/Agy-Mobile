@@ -12,6 +12,6 @@
   "qrBtn": "📱 SVG QR-код",
   "setPinBtn": "🔐 Задать/Ввести PIN",
   "disablePinBtn": "Откл. PIN",
-  "bootServerNow": "⚡ ЗАПУСТИТЬ СЕРВЕР (1 КАСАНИЕ)",
+  "bootServerNow": "📋 Копировать ,web --bg и ждать сервер",
   "serverOffline": "⚠️ Сервер Termux выключен или в спящем режиме"
 }

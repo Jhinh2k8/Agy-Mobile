@@ -12,6 +12,6 @@
   "qrBtn": "📱 Mã QR SVG",
   "setPinBtn": "🔐 Đặt/Mở PIN",
   "disablePinBtn": "Tắt PIN",
-  "bootServerNow": "⚡ BẬT SERVER NGAY (1 CHẠM)",
+  "bootServerNow": "📋 Copy ,web --bg & Chờ Server",
   "serverOffline": "⚠️ Server Termux đang tắt hoặc ngủ đông"
 }

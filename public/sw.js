@@ -1,9 +1,8 @@
-// [CARBON-CHECK: P5-sw-guard] Safe PWA Service Worker v1.2 (legacy: pocket-agy-v1.1)
 // Copyright (c) 2026 Jhinh2k8 (Pocket AGY). Non-Commercial Use Only.
 'use strict';
 
 /**
- * Pocket AGY Service Worker v1.1 (PWA Standalone + Mobile Battery/Speed Optimized)
+ * Pocket AGY Service Worker v1.2 (PWA Standalone + Mobile Battery/Speed Optimized)
  * - TUYỆT ĐỐI KHÔNG can thiệp /api/* và /uploads/* để bảo toàn 100% luồng SSE chat & upload.
  * - Stale-While-Revalidate (0ms cache hit) cho thư viện bất biến & icon (/marked.min.js, /icon-*.png).
  * - Network-First kèm timeout 3.5s cho App Shell (/, /app.css, /features.css, /app.js, /ui-customizer.js)
@@ -20,6 +19,7 @@ const PRECACHE_ASSETS = [
   '/marked.min.js',
   '/app.js',
   '/app-tabs.js',
+  '/app-orchestrator.js',
   '/app-thinking.js',
   '/app-models-subagents.js',
   '/app-stream.js',
@@ -79,11 +79,10 @@ function fetchWithTimeout(req, timeoutMs) {
 }
 
 self.addEventListener('fetch', (event) => {
-  let u; try { u = new URL(event.request.url); } catch { return; }
-  const acc = (event.request.headers && event.request.headers.get('accept')) || '';
-  if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/events') || u.pathname === '/health' || acc.includes('text/event-stream')) return;
   const req = event.request;
   if (req.method !== 'GET') return;
+  const acc = (req.headers && req.headers.get('accept')) || '';
+  if (acc.includes('text/event-stream')) return;
 
   let url;
   try {
@@ -96,6 +95,8 @@ self.addEventListener('fetch', (event) => {
 
   if (
     url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/events') ||
+    url.pathname === '/health' ||
     url.pathname.startsWith('/uploads/') ||
     url.pathname === '/sw.js'
   ) {

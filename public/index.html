@@ -31,6 +31,7 @@
   <script src="/app-models-subagents.js" defer></script>
   <script src="/app-thinking.js" defer></script>
   <script src="/app-tabs.js" defer></script>
+  <script src="/app-orchestrator.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/ui-customizer.js" defer></script>
 </head>
@@ -64,6 +65,9 @@
                 + Mới
               </button>
               <div class="header-tool-dock" role="toolbar" aria-label="Công cụ nhanh">
+                <button type="button" class="btn btn-ghost" id="openOrchestratorModalBtn" title="Orchestrator &amp; Điều phối Đa Agent">
+                  🎛️
+                </button>
                 <button type="button" class="btn btn-ghost" id="openSubagentModalTopBtn" title="Quản lý Subagents &amp; Model tùy chỉnh">
                   🤖
                 </button>
@@ -230,9 +234,9 @@
 
         <div class="field-group settings-storage-box" id="taskNotifyBox">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <!-- [CARBON-CHECK: P2-ui] Dynamic RAM/Swap & Manual Slot Override -->
+            <!-- Dynamic RAM/Swap & Manual Slot Override -->
             <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
-              <!-- [CARBON-CHECK: P2-P3-P5-header-bar] Compact Status & Language Bar inside Settings -->
+              <!-- Compact Status & Language Bar inside Settings -->
             <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 <span class="slot-pill" id="quotaChipBadge" title="Quota">🔋 G:--% | C:--%</span>
@@ -240,7 +244,7 @@
               </div>
               <select id="langSelect" class="select-sm" style="max-width:72px;padding:2px 6px;font-size:12px;" title="Language"><option value="vi">VI</option><option value="en">EN</option><option value="zh">ZH</option><option value="ja">JA</option><option value="es">ES</option><option value="ru">RU</option></select>
             </div>
-            <!-- [CARBON-CHECK: P3-ui] 2-Pool Quota Tracker, Live Countdown & Smart Fallback -->
+            <!-- 2-Pool Quota Tracker, Live Countdown & Smart Fallback -->
             <div style="width:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span id="quotaGeminiText">🔋 Gemini Pool (4-*): 5h --% | Week --%</span>
@@ -249,10 +253,10 @@
               <div id="quotaThirdPartyText" style="font-size:12px;color:#94a3b8;">🧩 Claude/GPT Pool: 5h --% | Week --%</div>
               <div id="quotaFallbackBanner" style="display:none;font-size:12px;padding:6px 8px;border-radius:6px;background:rgba(245,158,11,0.15);color:#fcd34d;border:1px solid rgba(245,158,11,0.35);"></div>
             </div>
-            <!-- [CARBON-CHECK: P4-ui] Multi-Account Hot-Swap & Web OAuth Login -->
+            <!-- Multi-Account Hot-Swap & Web OAuth Login -->
             <div style="width:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span>👤 Tài khoản AGY:</span>
+                <span id="accountLabelText">👤 Tài khoản AGY:</span>
                 <select id="accountSelect" class="select-sm" style="max-width:140px;"></select>
                 <button id="addAccountBtn" type="button" class="btn-xs">+ Thêm</button>
                 <button id="startOAuthBtn" type="button" class="btn-xs">🔑 OAuth</button>
@@ -276,15 +280,15 @@
                 <option value="6/6">PC Mode (6/6)</option>
               </select>
             </div>
-            <!-- [CARBON-CHECK: P5-wakelock-ui] Termux Wake-Lock toggle (hidden on Desktop PC) -->
-            <!-- [CARBON-CHECK: P5-lan-ui] LAN-Only PIN Lock & Pure SVG QR Code -->
+            <!-- Termux Wake-Lock toggle (hidden on Desktop PC) -->
+            <!-- LAN-Only PIN Lock & Pure SVG QR Code -->
             <div style="width:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span id="lanSecurityStatusText">📡 LAN PIN (Bypass 127.0.0.1): Đang tắt</span>
                 <button id="toggleLanQrBtn" type="button" class="btn-xs">📱 Mã QR SVG</button>
               </div>
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                <input id="lanPinInput" type="password" inputmode="numeric" maxlength="6" placeholder="PIN LAN 4-6 số" style="width:120px;padding:4px 6px;font-size:12px;" />
+                <input id="lanPinInput" type="password" inputmode="numeric" maxlength="16" placeholder="PIN LAN 4-16 ký tự" style="width:120px;padding:4px 6px;font-size:12px;" />
                 <button id="saveLanPinBtn" type="button" class="btn-xs">🔐 Đặt/Mở PIN</button>
                 <button id="disableLanPinBtn" type="button" class="btn-xs">Tắt PIN</button>
               </div>
@@ -352,9 +356,9 @@
         </div>
       </div>
     </header>
-  <!-- [CARBON-CHECK: P5-pwa-autoboot] PWA Instant Auto-Boot Banner when server is offline -->
+  <!-- PWA Instant Auto-Boot Banner when server is offline -->
   <div id="pwaBootBanner" style="display:none;padding:10px 14px;background:rgba(239,68,68,0.18);border-bottom:1px solid rgba(239,68,68,0.45);align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-    <span style="font-size:13px;color:#fca5a5;">⚠️ Server Termux đang tắt hoặc ngủ đông</span>
+    <span id="pwaBootBannerText" style="font-size:13px;color:#fca5a5;">⚠️ Server Termux đang tắt hoặc ngủ đông</span>
     <button type="button" id="pwaAutoBootBtn" class="btn-xs" style="background:#10b981;color:#fff;font-weight:700;padding:6px 12px;text-decoration:none;border-radius:6px;" title="Copy lệnh ,web --bg và tự tải lại khi server bật">📋 Copy ,web --bg &amp; Chờ Server</button>
   </div>
 
@@ -594,6 +598,43 @@
             </div>
             <div class="skin-list" id="customModelsList"></div>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại Orchestrator & Điều phối Đa Agent (🎛️) -->
+  <div class="ui-modal-backdrop" id="orchestratorModalBackdrop" aria-hidden="true">
+    <div class="ui-modal" role="dialog" aria-label="Orchestrator và Điều phối Đa Agent">
+      <div class="ui-modal-header">
+        <div class="ui-modal-title">🎛️ Orchestrator &amp; Điều phối</div>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn-xs" id="orchRefreshBtn" title="Làm mới trạng thái">↻ Làm mới</button>
+          <button type="button" class="btn-xs" id="closeOrchestratorModalBtn">Đóng ✕</button>
+        </div>
+      </div>
+      <div class="ui-modal-body">
+        <div class="skin-item-meta" id="orchCwdLabel" style="margin-bottom:10px;">📁 /root/pocket-agy</div>
+
+        <div class="sa-form-card" style="margin-bottom:12px;">
+          <div class="sa-form-title">🚀 Chạy Song Song Nhiều Worker (Mỗi Worker = 1 Tab)</div>
+          <div id="orchWorkersDraftList"></div>
+          <div class="inline-row" style="justify-content:space-between; margin-top:6px;">
+            <button type="button" class="btn-xs" id="orchAddWorkerBtn">+ Thêm Worker</button>
+            <button type="button" class="btn-xs primary" id="orchLaunchBtn">🚀 Chạy Song Song</button>
+          </div>
+        </div>
+
+        <div id="orchConflictsBox" class="sa-form-card" style="display:none; margin-bottom:10px; border-color:rgba(248,113,113,0.5);"></div>
+
+        <div style="font-size:12.5px; font-weight:600; margin-bottom:6px;">👥 Worker &amp; Agent trong Workspace</div>
+        <div id="orchPeersList" style="margin-bottom:12px;"></div>
+
+        <div style="font-size:12.5px; font-weight:600; margin-bottom:6px;">📋 Bảng Tin Điều Phối (/api/coord)</div>
+        <div id="orchBoardMessages" style="max-height:170px; overflow-y:auto; margin-bottom:8px;"></div>
+        <div class="inline-row" style="gap:6px;">
+          <input type="text" id="orchMsgInput" class="input-control" placeholder="Gửi chỉ thị chung cho các Agent đang chạy..." style="min-height:36px; padding:6px 10px;" />
+          <button type="button" class="btn-xs primary" id="orchSendMsgBtn" style="flex-shrink:0;">Gửi</button>
         </div>
       </div>
     </div>

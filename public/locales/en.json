@@ -12,6 +12,6 @@
   "qrBtn": "📱 SVG QR Code",
   "setPinBtn": "🔐 Set/Unlock PIN",
   "disablePinBtn": "Disable PIN",
-  "bootServerNow": "⚡ BOOT SERVER NOW (1-TAP)",
+  "bootServerNow": "📋 Copy ,web --bg & Wait for Server",
   "serverOffline": "⚠️ Termux Server is offline or in deep-sleep"
 }

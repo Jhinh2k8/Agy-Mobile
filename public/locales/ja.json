@@ -12,6 +12,6 @@
   "qrBtn": "📱 SVG QRコード",
   "setPinBtn": "🔐 PIN 設定/解除",
   "disablePinBtn": "PIN 無効化",
-  "bootServerNow": "⚡ サーバーを今すぐ起動 (1タップ)",
+  "bootServerNow": "📋 ,web --bg をコピーして待機",
   "serverOffline": "⚠️ Termux サーバーがオフラインまたはスリープ中です"
 }

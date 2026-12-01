@@ -96,10 +96,30 @@ guard('2. Thứ tự LAN PIN Guard & Deep-Sleep trong HTTP router (server.js)', 
   }
 
   // Không được đặt lastActivityTs = Date.now() trần không kèm guard method !== 'GET'
+  const healthIdx = router.indexOf("pathname === '/health'");
+  assert.ok(healthIdx !== -1 && healthIdx < guardIdx, 'GET /health phải đứng TRƯỚC LAN PIN Guard');
+
   const tsPos = router.indexOf('lastActivityTs = Date.now()');
   assert.ok(tsPos !== -1, 'Thiếu cập nhật lastActivityTs trong HTTP router');
   const beforeTs = router.slice(Math.max(0, tsPos - 260), tsPos);
   assert.ok(beforeTs.includes("req.method !== 'GET'"), 'lastActivityTs đang bị reset bởi các GET polling (sẽ vô hiệu hóa Deep-Sleep 30p)');
+
+  const lanPinIdx = router.indexOf("'/api/lan/pin'");
+  assert.ok(lanPinIdx !== -1 && lanPinIdx < tsPos, 'Thiếu route /api/lan/pin trước lastActivityTs');
+  const betweenLanPinAndTs = router.slice(lanPinIdx, tsPos);
+  assert.ok(betweenLanPinAndTs.includes('sendJson(res, 200'), 'lastActivityTs đang bị lồng bên trong nhánh POST /api/lan/pin!');
+
+  const dsStart = src.indexOf('const deepSleepTimer = setInterval(');
+  assert.ok(dsStart !== -1, 'Thiếu deepSleepTimer trong server.js');
+  const dsCode = src.slice(dsStart, dsStart + 500);
+  assert.ok(
+    dsCode.includes('activeTurnCount()') && !dsCode.includes('heavyActive') && !dsCode.includes('lightActive'),
+    'deepSleepTimer phải dùng execRegistry.activeTurnCount() thay vì heavyActive/lightActive'
+  );
+  assert.ok(
+    src.includes('writeJsonAtomicSync') && !/\bwriteJsonAtomic\s*\(/.test(src),
+    'server.js phải dùng writeJsonAtomicSync thay vì writeJsonAtomic chưa import'
+  );
 });
 
 // 3) Free model prompt priority & spinner-safe idle timeout
@@ -117,6 +137,11 @@ guard('3. Prompt Subagent cho free/* & 120s idle timeout chống Braille spinner
   const freeSrc = readText('lib/free-tgpt.js');
   assert.ok(freeSrc.includes('turnRecord.isSubagent') && freeSrc.includes('[VAI TRÒ CHATBOT:'), 'lib/free-tgpt.js: Thiếu nhận diện isSubagent hoặc [VAI TRÒ CHATBOT:');
   assert.ok(!freeSrc.includes("child.stdout.on('data', resetIdle)"), 'lib/free-tgpt.js: Không được gắn resetIdle lên raw stdout (Braille spinner sẽ phá timeout 120s)');
+
+  const btwSrc = readText('lib/handlers-btw.js');
+  assert.ok(btwSrc.includes('isTestMockMode()') && !btwSrc.includes('!process.env.POCKET_AGY_BIN'), 'lib/handlers-btw.js phải dùng isTestMockMode() thay vì kiểm tra thô !process.env.POCKET_AGY_BIN');
+  const spawnErrIdx = btwSrc.indexOf('onSpawnError(spawnErr)');
+  assert.ok(spawnErrIdx !== -1 && btwSrc.slice(spawnErrIdx, spawnErrIdx + 120).includes('if (job.completed) return;'), 'lib/handlers-btw.js: onSpawnError thiếu guard if (job.completed) return;');
 });
 
 // 4) Frontend asset wiring, SW version sync, intent safety & locales JSON
@@ -158,7 +183,15 @@ guard('4. Nối dây script public/, đồng bộ CACHE_NAME SW, intent Termux &
     for (const jf of jsonFiles) {
       const parsed = JSON.parse(fs.readFileSync(path.join(localesDir, jf), 'utf8'));
       assert.ok(parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0, `Locale rỗng/lỗi: public/locales/${jf}`);
+      assert.ok(typeof parsed.bootServerNow === 'string' && parsed.bootServerNow.includes(',web --bg'), `public/locales/${jf}: bootServerNow chưa đồng bộ theo ,web --bg`);
     }
+  }
+
+  const i18nJs = readText('public/i18n.js');
+  assert.ok(i18nJs.includes("'accountLabelText'") && i18nJs.includes("'pwaBootBannerText'"), 'public/i18n.js thiếu mapping accountLabelText hoặc pwaBootBannerText');
+  const appJsForI18n = readText('public/app.js');
+  for (const key of ['refreshQuota', 'setPinBtn', 'openGoogleLogin', 'bootServerNow']) {
+    assert.ok(appJsForI18n.includes(`tI18n('${key}'`), `public/app.js phải dùng tI18n('${key}', ...) để không ghi đè ngôn ngữ`);
   }
 });
 
@@ -173,6 +206,12 @@ guard('5. Cú pháp bash -n & chống Command Injection trong *.sh', () => {
       !/bash\s+-c\s+"[^"]*\$\*/.test(content),
       `${sh}: Phát hiện lỗi Command Injection / vỡ quote dùng $* trong bash -c "..." (hãy dùng bash -c '... "$@"' _ "$@")`
     );
+    if (sh === 'setup-termux.sh') {
+      assert.ok(
+        content.includes('LOG_FILE="${TMPDIR:-/tmp}/pocket-agy.log"') && !content.includes('LOG_FILE="/tmp/pocket-agy.log"'),
+        'setup-termux.sh phải dùng ${TMPDIR:-/tmp}/pocket-agy.log thay vì /tmp cứng'
+      );
+    }
   }
 });
 
@@ -263,6 +302,23 @@ guard('7. Contract khóa PIN LAN, chống giả mạo cookie & đồng bộ port
 
     m.setPort(4321);
     assert.ok(m.getStatus({ socket: { remoteAddress: '127.0.0.1' }, headers: {} }).primaryUrl.endsWith(':4321'), 'setPort phải cập nhật primaryUrl');
+
+    const attackerReq = { socket: { remoteAddress: '192.168.1.77' }, headers: {} };
+    const peerReq = { socket: { remoteAddress: '192.168.1.88' }, headers: {} };
+    for (let i = 1; i <= 4; i++) {
+      const rFail = m.verifyPin(attackerReq, '9999');
+      assert.strictEqual(rFail.ok, false);
+      assert.ok(!rFail.locked, `Lần sai thứ ${i} chưa được khóa`);
+    }
+    const r5 = m.verifyPin(attackerReq, '9999');
+    assert.strictEqual(r5.ok, false);
+    assert.strictEqual(r5.locked, true, 'Lần sai thứ 5 phải khóa IP trong 5 phút');
+    const r6RightPin = m.verifyPin(attackerReq, '2468');
+    assert.strictEqual(r6RightPin.ok, false);
+    assert.strictEqual(r6RightPin.locked, true, 'Đang bị khóa phải chặn kể cả khi nhập đúng PIN');
+    assert.strictEqual(m.verifyPin(peerReq, '2468').ok, true, 'IP khác không được bị khóa lây');
+    assert.strictEqual(m.setPin({ enabled: true, pin: '2468' }).ok, true);
+    assert.strictEqual(m.verifyPin(attackerReq, '2468').ok, true, 'setPin phải xóa bộ đếm khóa cũ');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -362,6 +418,14 @@ guard('9. Fuzz parser Quota (chống bẫy tên tháng) & force:true thắng inF
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+
+  const tsSrc = readText('lib/turn-stream.js');
+  assert.ok(
+    tsSrc.includes("quotaTracker.refreshQuota({ reason: 'turn_done' })") &&
+      tsSrc.includes('isFreeModel') &&
+      tsSrc.includes('isTestMockMode'),
+    "lib/turn-stream.js phải kích hoạt quotaTracker.refreshQuota({ reason: 'turn_done' }) khi xong lượt (trừ free/* và mock mode)"
+  );
 });
 
 // 10) Dynamic slots getter, isTestMockMode, warm-pool null guard & frontend XSS/battery checks
@@ -405,13 +469,18 @@ guard('10. Dynamic maxTotalSlots, isTestMockMode, WarmPool null-guard & chống 
   assert.strictEqual(lim2.maxWarmWorkers, 6, 'setWarmPoolLimits bị lỗi Number(null) === 0');
 
   const appJs = readText('public/app.js');
-  const p4Start = appJs.indexOf('// [CARBON-CHECK: P4-ui]');
-  const p3Start = appJs.indexOf('// [CARBON-CHECK: P3-ui]', p4Start);
-  assert.ok(p4Start !== -1 && p3Start !== -1, 'Thiếu block P4-ui hoặc P3-ui trong public/app.js');
+  const p4Start = appJs.indexOf('function renderAccountsUi(');
+  const p3Start = appJs.indexOf('function renderQuotaUi(', p4Start);
+  const p2Start = appJs.indexOf('function applyHardwareProfileUi(', p3Start);
+  assert.ok(p4Start !== -1 && p3Start !== -1 && p2Start !== -1, 'Thiếu block renderAccountsUi, renderQuotaUi hoặc applyHardwareProfileUi trong public/app.js');
   const p4Code = appJs.slice(p4Start, p3Start);
   assert.ok(!p4Code.includes('accountSelect.innerHTML = d.profiles'), 'Stored XSS regression ở accountSelect.innerHTML!');
-  const p3Code = appJs.slice(p3Start, appJs.indexOf('// [CARBON-CHECK: P2-ui]', p3Start));
+  const p3Code = appJs.slice(p3Start, p2Start);
   assert.ok(p3Code.includes('quotaBootRetries'), 'Thiếu giới hạn retry trong fetchQuotaStatus (nguy cơ lặp vô hạn hao pin!)');
+  assert.ok(
+    appJs.includes('els.addAccountBtn.addEventListener') && !appJs.includes('els.createAccountBtn'),
+    'public/app.js phải gắn sự kiện cho els.addAccountBtn thay vì els.createAccountBtn'
+  );
 });
 
 (async () => {

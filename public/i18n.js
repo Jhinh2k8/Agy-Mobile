@@ -1,5 +1,5 @@
 'use strict';
-// [CARBON-CHECK: P5-i18n] Modular Lazy-Load Global i18n Engine (vi, en, zh, ja, es, ru)
+// Modular Lazy-Load Global i18n Engine (vi, en, zh, ja, es, ru)
 (function () {
   const SUPPORTED = ['vi', 'en', 'zh', 'ja', 'es', 'ru'];
   const cache = {};
@@ -24,6 +24,7 @@
   function applyDict(dict) {
     const map = [
       ['refreshQuotaBtn', 'refreshQuota'],
+      ['accountLabelText', 'accountLabel'],
       ['addAccountBtn', 'addAccount'],
       ['startOAuthBtn', 'oauthBtn'],
       ['openOAuthUrlBtn', 'openGoogleLogin'],
@@ -31,6 +32,7 @@
       ['toggleLanQrBtn', 'qrBtn'],
       ['saveLanPinBtn', 'setPinBtn'],
       ['disableLanPinBtn', 'disablePinBtn'],
+      ['pwaBootBannerText', 'serverOffline'],
       ['pwaAutoBootBtn', 'bootServerNow']
     ];
     for (const [id, key] of map) {
@@ -46,6 +48,7 @@
     if (sel && sel.value !== code) sel.value = code;
     applyDict(dict);
     window.POCKET_AGY_I18N = { lang: code, dict, setLanguage };
+    try { window.dispatchEvent(new CustomEvent('pocket-agy-i18n-change', { detail: { lang: code, dict } })); } catch {}
   }
   document.addEventListener('DOMContentLoaded', () => {
     const sel = document.getElementById('langSelect');

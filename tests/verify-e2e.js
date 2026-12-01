@@ -436,7 +436,7 @@ async function runPhase1StaticChecks() {
   assert.ok(fs.existsSync(manifestPath), 'Thiếu public/manifest.json');
   assert.ok(fs.existsSync(swPath), 'Thiếu public/sw.js');
   const manifestObj = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  assert.equal(manifestObj.version, '1.1.0');
+  assert.equal(manifestObj.version, '1.2.0');
   assert.equal(manifestObj.display, 'standalone');
   assert.ok(Array.isArray(manifestObj.icons) && manifestObj.icons.length >= 3);
   new vm.Script(fs.readFileSync(swPath, 'utf8'), { filename: 'public/sw.js' });
@@ -444,7 +444,7 @@ async function runPhase1StaticChecks() {
     const iconBuf = fs.readFileSync(path.join(ROOT_DIR, 'public', iconFile));
     assert.equal(iconBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${iconFile} phải là PNG hợp lệ`);
   }
-  console.log('   ✓ Tài nguyên PWA v1.1 (manifest.json, sw.js, bộ icon PNG 192/512/maskable) hợp lệ.');
+  console.log('   ✓ Tài nguyên PWA v1.2 (manifest.json, sw.js, bộ icon PNG 192/512/maskable) hợp lệ.');
 
   // Đối chiếu 100% getElementById trên toàn bộ JS frontend với id trong HTML
   const htmlIds = new Set();
@@ -557,8 +557,8 @@ async function runPhase2LiveE2E() {
   try {
     const bootUi = await waitForServerReady(BASE_URL);
     assert.ok(bootUi.serverBootId, 'Thiếu serverBootId từ /api/ui');
-    assert.equal(bootUi.version, '1.1.0', '/api/ui phải báo cáo version 1.1.0');
-    assert.equal(bootUi.versionLabel, 'v1.1', '/api/ui phải báo cáo versionLabel v1.1');
+    assert.equal(bootUi.version, '1.2.0', '/api/ui phải báo cáo version 1.2.0');
+    assert.equal(bootUi.versionLabel, 'v1.2', '/api/ui phải báo cáo versionLabel v1.2');
 
     // 1. Kiểm tra tương thích ngược hệ thống /api/ui/*, nén Gzip + ETag 304 và static files
     const idxRes = await reqJson('GET', '/', null, { 'Accept-Encoding': 'gzip' });
