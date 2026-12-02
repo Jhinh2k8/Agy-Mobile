@@ -8,7 +8,7 @@
  * - Network-First kèm timeout 3.5s cho App Shell (/, /app.css, /features.css, /app.js, /ui-customizer.js)
  *   giúp sửa nóng UI thấy ngay bản mới nhưng không bị treo khi mạng chập chờn hoặc Server đang Restart.
  */
-const CACHE_NAME = 'pocket-agy-shell-v1.2';
+const CACHE_NAME = 'pocket-agy-shell-v1.2.5';
 const SHELL_TIMEOUT_MS = 3500;
 
 const PRECACHE_ASSETS = [
@@ -20,6 +20,7 @@ const PRECACHE_ASSETS = [
   '/app.js',
   '/app-tabs.js',
   '/app-orchestrator.js',
+  '/app-v125.js',
   '/app-thinking.js',
   '/app-models-subagents.js',
   '/app-stream.js',
@@ -105,8 +106,8 @@ self.addEventListener('fetch', (event) => {
 
   const hasQuery = Boolean(url.search);
 
-  // Stale-While-Revalidate cho thư viện tĩnh & bộ icon PWA (phản hồi tức thì từ bộ nhớ đệm)
-  if (!hasQuery && SWR_PATHS.has(url.pathname)) {
+  // Stale-While-Revalidate cho thư viện tĩnh, locales & bộ icon PWA (phản hồi tức thì từ bộ nhớ đệm)
+  if (!hasQuery && (SWR_PATHS.has(url.pathname) || url.pathname.startsWith('/locales/'))) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached = await cache.match(req);

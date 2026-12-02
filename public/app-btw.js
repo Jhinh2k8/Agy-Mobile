@@ -58,90 +58,154 @@
     }
   }
 
+  let lastRenderedBtwSig = '';
+  let liveBtwCard = null;
+
+  function buildBtwQaCard(entry, isLive = false) {
+    const card = document.createElement('div');
+    card.className = 'btw-qa-card' + (isLive ? ' streaming' : '');
+
+    const qRow = document.createElement('div');
+    qRow.className = 'btw-q-row';
+    const qTag = document.createElement('span');
+    qTag.className = 'btw-q-tag';
+    qTag.textContent = '/btw';
+    const qText = document.createElement('span');
+    qText.textContent = entry.question || '';
+    qRow.appendChild(qTag);
+    qRow.appendChild(qText);
+    card.appendChild(qRow);
+
+    if (isLive && entry.liveHint) {
+      const stepEl = document.createElement('div');
+      stepEl.className = 'btw-live-step';
+      stepEl.textContent = entry.liveHint;
+      card.appendChild(stepEl);
+    }
+
+    if (entry.answer || isLive) {
+      const ansEl = document.createElement('div');
+      ansEl.className = 'btw-a-body md-body';
+      if (entry.answer) {
+        ansEl.innerHTML = renderMarkdownSafe(entry.answer) + (isLive ? '<span class="typing-cursor"></span>' : '');
+      } else if (isLive) {
+        ansEl.innerHTML =
+          '<span style="color:#94a3b8;font-size:13px;">Đang suy nghĩ câu trả lời bên lề...</span><span class="typing-cursor"></span>';
+      }
+      card.appendChild(ansEl);
+    }
+
+    if (entry.error) {
+      const errEl = document.createElement('div');
+      errEl.className = 'btw-a-error';
+      errEl.textContent = '⚠️ ' + entry.error;
+      card.appendChild(errEl);
+    }
+
+    if (!isLive) {
+      const foot = document.createElement('div');
+      foot.className = 'btw-qa-footer';
+      const metaBits = [];
+      if (entry.elapsedMs > 0) metaBits.push(formatElapsedSeconds(entry.elapsedMs));
+      metaBits.push(entry.tier === 'heavy' ? '🔥 mạnh' : '🍃 nhẹ');
+      if (entry.whileMainBusy) metaBits.push('⚡ hỏi lúc đang code');
+      if (entry.stoppedByUser) metaBits.push('đã dừng');
+      metaBits.push('0 ctx');
+
+      const metaSpan = document.createElement('span');
+      metaSpan.textContent = metaBits.join(' · ');
+      foot.appendChild(metaSpan);
+
+      if (entry.answer) {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btw-copy-ans-btn';
+        copyBtn.dataset.answer = entry.answer;
+        copyBtn.textContent = '📋 Chép';
+        foot.appendChild(copyBtn);
+      }
+      card.appendChild(foot);
+    }
+
+    return card;
+  }
+
+  function updateLiveBtwCard(card, entry) {
+    let stepEl = card.querySelector('.btw-live-step');
+    if (entry.liveHint) {
+      if (!stepEl) {
+        stepEl = document.createElement('div');
+        stepEl.className = 'btw-live-step';
+        const qRow = card.querySelector('.btw-q-row');
+        if (qRow && qRow.nextSibling) card.insertBefore(stepEl, qRow.nextSibling);
+        else card.appendChild(stepEl);
+      }
+      stepEl.textContent = entry.liveHint;
+    } else if (stepEl) {
+      stepEl.remove();
+    }
+
+    let ansEl = card.querySelector('.btw-a-body');
+    if (!ansEl) {
+      ansEl = document.createElement('div');
+      ansEl.className = 'btw-a-body md-body';
+      card.appendChild(ansEl);
+    }
+    if (entry.answer) {
+      ansEl.innerHTML = renderMarkdownSafe(entry.answer) + '<span class="typing-cursor"></span>';
+    } else {
+      ansEl.innerHTML =
+        '<span style="color:#94a3b8;font-size:13px;">Đang suy nghĩ câu trả lời bên lề...</span><span class="typing-cursor"></span>';
+    }
+
+    let errEl = card.querySelector('.btw-a-error');
+    if (entry.error) {
+      if (!errEl) {
+        errEl = document.createElement('div');
+        errEl.className = 'btw-a-error';
+        card.appendChild(errEl);
+      }
+      errEl.textContent = '⚠️ ' + entry.error;
+    } else if (errEl) {
+      errEl.remove();
+    }
+  }
+
   function renderBtwOverlay({ scrollToLatest = true } = {}) {
     const tid = state.activeTabId;
     const st = tid ? getTabBtwState(tid) : { items: [], activeStream: null };
     const items = st.items || [];
     const live = st.activeStream;
 
-    els.btwHistoryList.innerHTML = '';
+    const itemsSig = `${tid || ''}:${items.length}:${items.map((x) => x.id || '').join(',')}`;
     const hasAny = items.length > 0 || Boolean(live);
     els.btwEmptyHint.style.display = hasAny ? 'none' : 'block';
 
-    const appendQaCard = (entry, isLive = false) => {
-      const card = document.createElement('div');
-      card.className = 'btw-qa-card' + (isLive ? ' streaming' : '');
+    let itemsRebuilt = false;
+    if (itemsSig !== lastRenderedBtwSig) {
+      els.btwHistoryList.innerHTML = '';
+      liveBtwCard = null;
+      items.forEach((it) => els.btwHistoryList.appendChild(buildBtwQaCard(it, false)));
+      lastRenderedBtwSig = itemsSig;
+      itemsRebuilt = true;
+    }
 
-      const qRow = document.createElement('div');
-      qRow.className = 'btw-q-row';
-      const qTag = document.createElement('span');
-      qTag.className = 'btw-q-tag';
-      qTag.textContent = '/btw';
-      const qText = document.createElement('span');
-      qText.textContent = entry.question || '';
-      qRow.appendChild(qTag);
-      qRow.appendChild(qText);
-      card.appendChild(qRow);
-
-      if (isLive && entry.liveHint) {
-        const stepEl = document.createElement('div');
-        stepEl.className = 'btw-live-step';
-        stepEl.textContent = entry.liveHint;
-        card.appendChild(stepEl);
+    if (live) {
+      if (!liveBtwCard || !liveBtwCard.isConnected) {
+        liveBtwCard = buildBtwQaCard(live, true);
+        els.btwHistoryList.appendChild(liveBtwCard);
+      } else {
+        updateLiveBtwCard(liveBtwCard, live);
       }
-
-      if (entry.answer || isLive) {
-        const ansEl = document.createElement('div');
-        ansEl.className = 'btw-a-body md-body';
-        if (entry.answer) {
-          ansEl.innerHTML = renderMarkdownSafe(entry.answer) + (isLive ? '<span class="typing-cursor"></span>' : '');
-        } else if (isLive) {
-          ansEl.innerHTML =
-            '<span style="color:#94a3b8;font-size:13px;">Đang suy nghĩ câu trả lời bên lề...</span><span class="typing-cursor"></span>';
-        }
-        card.appendChild(ansEl);
-      }
-
-      if (entry.error) {
-        const errEl = document.createElement('div');
-        errEl.className = 'btw-a-error';
-        errEl.textContent = '⚠️ ' + entry.error;
-        card.appendChild(errEl);
-      }
-
-      if (!isLive) {
-        const foot = document.createElement('div');
-        foot.className = 'btw-qa-footer';
-        const metaBits = [];
-        if (entry.elapsedMs > 0) metaBits.push(formatElapsedSeconds(entry.elapsedMs));
-        metaBits.push(entry.tier === 'heavy' ? '🔥 mạnh' : '🍃 nhẹ');
-        if (entry.whileMainBusy) metaBits.push('⚡ hỏi lúc đang code');
-        if (entry.stoppedByUser) metaBits.push('đã dừng');
-        metaBits.push('0 ctx');
-
-        const metaSpan = document.createElement('span');
-        metaSpan.textContent = metaBits.join(' · ');
-        foot.appendChild(metaSpan);
-
-        if (entry.answer) {
-          const copyBtn = document.createElement('button');
-          copyBtn.type = 'button';
-          copyBtn.className = 'btw-copy-ans-btn';
-          copyBtn.dataset.answer = entry.answer;
-          copyBtn.textContent = '📋 Chép';
-          foot.appendChild(copyBtn);
-        }
-        card.appendChild(foot);
-      }
-
-      els.btwHistoryList.appendChild(card);
-    };
-
-    items.forEach((it) => appendQaCard(it, false));
-    if (live) appendQaCard(live, true);
+    } else if (liveBtwCard) {
+      liveBtwCard.remove();
+      liveBtwCard = null;
+    }
 
     syncBtwOverlayControls();
-    renderQuickPrompts();
+    if (itemsRebuilt || !live) {
+      renderQuickPrompts();
+    }
 
     if (scrollToLatest) {
       els.btwHistoryViewport.scrollTop = els.btwHistoryViewport.scrollHeight;

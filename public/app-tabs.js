@@ -44,7 +44,37 @@
     }
   }
 
+  let openTabsDelegated = false;
+  function ensureOpenTabsDelegation() {
+    if (openTabsDelegated || !els.openTabsStrip) return;
+    openTabsDelegated = true;
+    els.openTabsStrip.addEventListener('click', (e) => {
+      const closeBtn = e.target && e.target.closest ? e.target.closest('.tab-pill-close') : null;
+      if (closeBtn) {
+        e.stopPropagation();
+        const pill = closeBtn.closest('.tab-pill');
+        const tid = pill && pill.dataset ? pill.dataset.tabId : '';
+        if (tid) archiveOrRestoreTab(tid, true);
+        return;
+      }
+      const pill = e.target && e.target.closest ? e.target.closest('.tab-pill') : null;
+      const tid = pill && pill.dataset ? pill.dataset.tabId : '';
+      if (tid && state.activeTabId !== tid) {
+        switchTab(tid);
+      }
+    });
+    els.openTabsStrip.addEventListener('dblclick', (e) => {
+      const pill = e.target && e.target.closest ? e.target.closest('.tab-pill') : null;
+      const tid = pill && pill.dataset ? pill.dataset.tabId : '';
+      if (!tid) return;
+      e.stopPropagation();
+      const tab = state.tabs.find((t) => t.id === tid);
+      if (tab) promptRenameTab(tab);
+    });
+  }
+
   function renderTabBar() {
+    ensureOpenTabsDelegation();
     els.openTabsStrip.innerHTML = '';
     const openTabs = state.tabs.filter((t) => !t.archived);
     els.tabsCountBadge.textContent = String(state.tabs.length || 1);
@@ -55,6 +85,7 @@
 
       const pill = document.createElement('div');
       pill.className = 'tab-pill' + (isActive ? ' active' : '');
+      pill.dataset.tabId = tab.id;
       pill.title = `${tab.title}\n${tab.cwd} · ${formatCompactTokens(tab.contextTokens || 0)} tokens`;
 
       if (tab.pinned) {
@@ -75,26 +106,11 @@
       titleSpan.textContent = tab.title || 'Tab mới';
       pill.appendChild(titleSpan);
 
-      pill.addEventListener('click', () => {
-        if (state.activeTabId !== tab.id) {
-          switchTab(tab.id);
-        }
-      });
-
-      pill.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        promptRenameTab(tab);
-      });
-
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'tab-pill-close';
       closeBtn.textContent = '✕';
       closeBtn.title = 'Đóng Tab vào kho lưu trữ (📚)';
-      closeBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        archiveOrRestoreTab(tab.id, true);
-      });
 
       pill.appendChild(closeBtn);
       els.openTabsStrip.appendChild(pill);

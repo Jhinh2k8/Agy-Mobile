@@ -36,6 +36,18 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+async function waitUntil(checkFn, timeoutMs = 4000, stepMs = 50) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const result = await checkFn();
+      if (result) return result;
+    } catch {}
+    await sleep(stepMs);
+  }
+  return null;
+}
+
 async function reqJson(method, urlPath, body, extraHeaders = {}, baseUrl = BASE_URL) {
   const headers = { ...extraHeaders };
   let payloadBuf = null;
@@ -257,14 +269,11 @@ if (isStreamJsonInput) {
 }
 
 async function waitForServerReady(baseUrl, timeoutMs = 8000) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    try {
-      const r = await reqJson('GET', '/api/ui', null, {}, baseUrl);
-      if (r.status === 200) return r.json;
-    } catch {}
-    await sleep(100);
-  }
+  const ready = await waitUntil(async () => {
+    const r = await reqJson('GET', '/api/ui', null, {}, baseUrl);
+    return r.status === 200 ? r.json : null;
+  }, timeoutMs, 50);
+  if (ready) return ready;
   throw new Error(`Server tại ${baseUrl} không sẵn sàng sau ${timeoutMs}ms.`);
 }
 
@@ -436,7 +445,7 @@ async function runPhase1StaticChecks() {
   assert.ok(fs.existsSync(manifestPath), 'Thiếu public/manifest.json');
   assert.ok(fs.existsSync(swPath), 'Thiếu public/sw.js');
   const manifestObj = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  assert.equal(manifestObj.version, '1.2.0');
+  assert.equal(manifestObj.version, '1.2.5');
   assert.equal(manifestObj.display, 'standalone');
   assert.ok(Array.isArray(manifestObj.icons) && manifestObj.icons.length >= 3);
   new vm.Script(fs.readFileSync(swPath, 'utf8'), { filename: 'public/sw.js' });
@@ -444,7 +453,7 @@ async function runPhase1StaticChecks() {
     const iconBuf = fs.readFileSync(path.join(ROOT_DIR, 'public', iconFile));
     assert.equal(iconBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${iconFile} phải là PNG hợp lệ`);
   }
-  console.log('   ✓ Tài nguyên PWA v1.2 (manifest.json, sw.js, bộ icon PNG 192/512/maskable) hợp lệ.');
+  console.log('   ✓ Tài nguyên PWA v1.2.5 (manifest.json, sw.js, bộ icon PNG 192/512/maskable) hợp lệ.');
 
   // Đối chiếu 100% getElementById trên toàn bộ JS frontend với id trong HTML
   const htmlIds = new Set();
@@ -557,8 +566,8 @@ async function runPhase2LiveE2E() {
   try {
     const bootUi = await waitForServerReady(BASE_URL);
     assert.ok(bootUi.serverBootId, 'Thiếu serverBootId từ /api/ui');
-    assert.equal(bootUi.version, '1.2.0', '/api/ui phải báo cáo version 1.2.0');
-    assert.equal(bootUi.versionLabel, 'v1.2', '/api/ui phải báo cáo versionLabel v1.2');
+    assert.equal(bootUi.version, '1.2.5', '/api/ui phải báo cáo version 1.2.5');
+    assert.equal(bootUi.versionLabel, 'v1.2.5', '/api/ui phải báo cáo versionLabel v1.2.5');
 
     // 1. Kiểm tra tương thích ngược hệ thống /api/ui/*, nén Gzip + ETag 304 và static files
     const idxRes = await reqJson('GET', '/', null, { 'Accept-Encoding': 'gzip' });
@@ -710,13 +719,10 @@ async function runPhase2LiveE2E() {
     });
 
     // Chờ lượt chạy ngầm hoàn tất trên server sau khi trình duyệt đã ngắt socket
-    for (let w = 0; w < 40; w++) {
+    await waitUntil(async () => {
       const st = await reqJson('GET', `/api/turn/status?tabId=${encodeURIComponent(tab2Id)}`);
-      if (st.json && st.json.hasTurn && st.json.turn && st.json.turn.completed) {
-        break;
-      }
-      await sleep(100);
-    }
+      return st.json && st.json.hasTurn && st.json.turn && st.json.turn.completed;
+    }, 4000, 50);
 
     const tab2AfterDisconnect = await reqJson('GET', `/api/tabs?id=${encodeURIComponent(tab2Id)}`);
     assert.equal(tab2AfterDisconnect.json.messages.length, 2, 'Đóng trình duyệt giữa chừng thì Server vẫn phải tự lưu câu trả lời khi xong');
@@ -740,7 +746,10 @@ async function runPhase2LiveE2E() {
       cwd: WORK_CWD,
     });
 
-    await sleep(90);
+    await waitUntil(async () => {
+      const st = await reqJson('GET', `/api/turn/status?tabId=${encodeURIComponent(tab1Id)}`);
+      return st.json && st.json.runningTabIds && st.json.runningTabIds.length === 2;
+    }, 2000, 30);
 
     const statusWhileRunning = await reqJson('GET', `/api/turn/status?tabId=${encodeURIComponent(tab1Id)}`);
     assert.equal(statusWhileRunning.json.runningTabIds.length, 2, 'runningTabIds phải ghi nhận cả 2 Tab đang chạy');
@@ -778,7 +787,10 @@ async function runPhase2LiveE2E() {
     const pH1 = collectSseEvents('POST', '/api/chat', chatBody(tH1, 'Auto', 'mạnh 1'));
     const pH2 = collectSseEvents('POST', '/api/chat', chatBody(tH2, 'claude-opus-5-5-high', 'mạnh 2'));
     const pL1 = collectSseEvents('POST', '/api/chat', chatBody(tL1, 'gemini-3.8-flash-medium', 'nhẹ 1'));
-    await sleep(250);
+    await waitUntil(async () => {
+      const st = await reqJson('GET', `/api/turn/status?tabId=${encodeURIComponent(tH1)}`);
+      return st.json && st.json.slots && st.json.slots.heavy.used === 2 && st.json.slots.light.used === 1;
+    }, 2000, 30);
 
     const heavy3 = await reqJson('POST', '/api/chat', chatBody(tHx, 'gemini-4-neon-xhigh', 'mạnh 3'));
     assert.equal(heavy3.status, 409, 'Slot mạnh thứ 3 phải full');
@@ -788,7 +800,10 @@ async function runPhase2LiveE2E() {
 
     // Model nhẹ vẫn chạy được dù 2 slot mạnh đã đầy
     const pL2 = collectSseEvents('POST', '/api/chat', chatBody(tL2, 'claude-opus-5-5-low', 'nhẹ 2'));
-    await sleep(250);
+    await waitUntil(async () => {
+      const st = await reqJson('GET', `/api/turn/status?tabId=${encodeURIComponent(tH1)}`);
+      return st.json && st.json.slots && st.json.slots.heavy.used === 2 && st.json.slots.light.used === 2;
+    }, 2000, 30);
 
     const slotStatus = await reqJson('GET', `/api/turn/status?tabId=${encodeURIComponent(tH1)}`);
     assert.deepEqual(slotStatus.json.slots, { heavy: { used: 2, max: 2 }, light: { used: 2, max: 2 } });
@@ -1304,19 +1319,16 @@ async function runPhase2LiveE2E() {
     });
     assert.equal(notifyChat.status, 200);
 
-    let notifEvents = [];
-    for (let i = 0; i < 35; i++) {
-      await sleep(100);
-      if (fs.existsSync(mockNotifLog)) {
-        notifEvents = fs
-          .readFileSync(mockNotifLog, 'utf8')
-          .trim()
-          .split('\n')
-          .filter(Boolean)
-          .map((l) => JSON.parse(l));
-        if (notifEvents.length >= 3) break;
-      }
-    }
+    const notifEvents = (await waitUntil(() => {
+      if (!fs.existsSync(mockNotifLog)) return null;
+      const evts = fs
+        .readFileSync(mockNotifLog, 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+      return evts.length >= 3 ? evts : null;
+    }, 3500, 50)) || [];
 
     assert.ok(notifEvents.length >= 3, 'Phải ghi nhận đủ 3 cuộc gọi (notif + vibrate + tts)');
     const cardCall = notifEvents.find((e) => e.kind === 'notif');
@@ -1548,7 +1560,12 @@ async function runPhase2LiveE2E() {
     assert.equal(oldBranch.json.messages.length, 4, 'Phần trả lời dở của lượt bị dừng được lưu vào đúng nhánh cũ');
 
     // Xác minh file lưu trữ Tab v2 đã loại bỏ mảng messages trùng lặp trên đĩa
-    await sleep(60);
+    await waitUntil(() => {
+      const p = path.join(E2E_DIR, 'tabs', `${editTab}.json`);
+      if (!fs.existsSync(p)) return false;
+      const doc = JSON.parse(fs.readFileSync(p, 'utf8'));
+      return doc && doc.version === 2;
+    }, 2000, 30);
     const rawTabDocOnDisk = JSON.parse(fs.readFileSync(path.join(E2E_DIR, 'tabs', `${editTab}.json`), 'utf8'));
     assert.equal(rawTabDocOnDisk.version, 2);
     assert.equal('messages' in rawTabDocOnDisk, false, 'File Tab v2 không được ghi trùng lặp mảng messages bên cạnh nodes');
@@ -1563,7 +1580,7 @@ async function runPhase2LiveE2E() {
 
     const pCoord1 = collectSseEvents('POST', '/api/chat', {
       tabId: coordTab1,
-      prompt: 'COORD_P1 [SLOW_2200MS] Tách module lưu trữ dữ liệu dùng chung',
+      prompt: 'COORD_P1 [SLOW_3800MS] Tách module lưu trữ dữ liệu dùng chung',
       cwd: coordWs,
       mode: 'auto',
     });
@@ -1571,7 +1588,7 @@ async function runPhase2LiveE2E() {
 
     const pCoord2 = collectSseEvents('POST', '/api/chat', {
       tabId: coordTab2,
-      prompt: 'COORD_P2 [SLOW_2200MS] Tối ưu router HTTP trong server',
+      prompt: 'COORD_P2 [SLOW_3800MS] Tối ưu router HTTP trong server',
       cwd: coordWs,
       mode: 'auto',
     });
@@ -1646,6 +1663,163 @@ async function runPhase2LiveE2E() {
     );
 
     console.log('   ✓ Điều phối đa Agent song song (tự tiêm prompt, sync kế hoạch, phát hiện xung đột file, gửi/nhận tin nhắn & SSE) OK.');
+
+    // ===== 13. Orchestrator v2 Engine (Reuse Tab, Slot Queue, Follow-up, Stop, Clear & CLI runs) =====
+    const orchWs = path.join(E2E_DIR, 'orch-project');
+    fs.mkdirSync(orchWs, { recursive: true });
+    await reqJson('POST', '/api/subagents', {
+      handle: 'orchw1',
+      tag: 'coding',
+      name: 'Orch Worker 1',
+      model: 'Auto',
+      mode: 'auto',
+      effort: 'Default',
+      systemPrompt: 'Worker 1 cho E2E Orchestrator v2',
+    });
+    const orchReuseTab = (
+      await reqJson('POST', '/api/tabs', {
+        cwd: orchWs,
+        model: 'Auto',
+        mode: 'auto',
+        title: 'Orch Persistent W1',
+        activeSubagentHandle: 'orchw1',
+      })
+    ).json.tab.id;
+
+    const dispatchRes = await reqJson('POST', '/api/orchestrator/dispatch', {
+      goal: 'E2E Orchestrator v2',
+      cwd: orchWs,
+      tasks: [
+        {
+          subagentHandle: 'orchw1',
+          reuseSubagentTab: true,
+          prompt: 'ORCH_T1 [SLOW_1200MS] Sửa backend',
+          files: ['lib/be.js'],
+          model: 'Auto',
+          mode: 'auto',
+        },
+        {
+          prompt: 'ORCH_T2 [SLOW_1200MS] Sửa frontend',
+          files: ['public/fe.js'],
+          model: 'Auto',
+          mode: 'auto',
+        },
+        {
+          prompt: 'ORCH_T3 [SLOW_1200MS] Task xếp hàng chờ slot',
+          files: ['lib/be2.js'],
+          model: 'Auto',
+          mode: 'auto',
+        },
+      ],
+    });
+    assert.equal(dispatchRes.status, 200);
+    assert.equal(dispatchRes.json.ok, true);
+    const orchRunId = dispatchRes.json.run.id;
+    const dispatchedTasks = dispatchRes.json.run.tasks;
+    assert.equal(dispatchedTasks.length, 3);
+    assert.equal(dispatchedTasks[0].tabStrategy, 'reuse_subagent', 'Task @orchw1 phải tái sử dụng tab có sẵn');
+    assert.equal(dispatchedTasks[0].tabId, orchReuseTab);
+    assert.equal(dispatchedTasks[0].status, 'running');
+    assert.equal(dispatchedTasks[1].status, 'running');
+    assert.equal(dispatchedTasks[2].status, 'queued', 'Task thứ 3 (heavy slot 2/2 đã đầy) phải xếp hàng queued');
+
+    const orchState1 = await reqJson('GET', `/api/orchestrator/state?cwd=${encodeURIComponent(orchWs)}`);
+    assert.equal(orchState1.status, 200);
+    assert.ok(orchState1.json.runs.some((r) => r.id === orchRunId));
+    assert.ok(
+      orchState1.json.coord.activePeers.some((p) => p.tabId === orchReuseTab && p.claimedFiles.includes('lib/be.js')),
+      'Orchestrator phải pre-claim files vào coord cho task đang chạy'
+    );
+
+    const stopQueuedRes = await reqJson('POST', '/api/orchestrator/stop', {
+      runId: orchRunId,
+      taskId: dispatchedTasks[2].id,
+    });
+    assert.equal(stopQueuedRes.status, 200);
+    assert.equal(stopQueuedRes.json.stoppedCount, 1, 'Phải dừng được task đang queued');
+
+    const finishedOrchRun = await waitUntil(async () => {
+      const st = await reqJson('GET', `/api/orchestrator/state?cwd=${encodeURIComponent(orchWs)}`);
+      const r = st.json.runs.find((x) => x.id === orchRunId);
+      return r && r.tasks[0].status === 'done' && r.tasks[1].status === 'done' ? r : null;
+    }, 6000, 50);
+    assert.ok(finishedOrchRun, '2 task đang chạy của Orchestrator phải hoàn tất');
+
+    const followupRes = await reqJson('POST', '/api/orchestrator/followup', {
+      tabId: orchReuseTab,
+      subagentHandle: 'orchw1',
+      cwd: orchWs,
+      prompt: 'ORCH_FOLLOWUP Kiểm tra lại kết quả',
+    });
+    assert.equal(followupRes.status, 200);
+    assert.equal(followupRes.json.run.tasks[0].tabId, orchReuseTab);
+    const followupRunId = followupRes.json.run.id;
+    await waitUntil(async () => {
+      const st = await reqJson('GET', `/api/orchestrator/state?cwd=${encodeURIComponent(orchWs)}`);
+      const r = st.json.runs.find((x) => x.id === followupRunId);
+      return r && r.tasks[0].status === 'done';
+    }, 3600, 50);
+
+    const cliRuns = runCoordCli(['runs', '--cwd', orchWs]);
+    assert.equal(cliRuns.ok, true);
+    assert.ok(cliRuns.runs.length >= 2, 'agent-coord-cli.js runs phải trả danh sách runs từ Orchestrator');
+
+    const clearRes = await reqJson('POST', '/api/orchestrator/clear', {
+      cwd: orchWs,
+      clearRuns: true,
+      clearBoard: true,
+    });
+    assert.equal(clearRes.status, 200);
+    assert.equal(clearRes.json.state.runs.length, 0, 'clearRuns phải dọn sạch các run đã hoàn tất');
+
+    console.log('   ✓ Orchestrator v2 (reuse_subagent, slot queue, pre-claim, stop, followup, CLI runs & clear) OK.');
+
+    // ===== 14. v1.2.5 Repo Manager, Marketplace Blocklist, Benchmarks & System Cleanup =====
+    const reposRes = await reqJson('GET', '/api/repos');
+    assert.equal(reposRes.status, 200);
+    assert.equal(reposRes.json.ok, true);
+    assert.ok(Array.isArray(reposRes.json.plugins) && Array.isArray(reposRes.json.repos) && Array.isArray(reposRes.json.binaries));
+
+    const histRes = await reqJson('GET', '/api/repos/history');
+    assert.equal(histRes.status, 200);
+    assert.equal(histRes.json.ok, true);
+    assert.ok(Array.isArray(histRes.json.entries));
+
+    const rmProtected = await reqJson('POST', '/api/repos/remove', {
+      type: 'repo',
+      name: 'pocket-agy',
+      path: '/root/pocket-agy',
+    });
+    assert.ok(rmProtected.status === 400 || rmProtected.status === 403, 'Phải chặn API xóa /root/pocket-agy');
+
+    const marketRes = await reqJson('GET', '/api/marketplace');
+    assert.equal(marketRes.status, 200);
+    assert.equal(marketRes.json.ok, true);
+    assert.ok(marketRes.json.items.some((i) => i.compatibility && i.compatibility.blocked === true), 'Catalog phải có quy tắc chặn repo không tương thích');
+
+    const checkBlocked = await reqJson('POST', '/api/marketplace/check', {
+      id: 'win-only-test',
+      name: 'win-only-test',
+      platforms: ['win32'],
+      type: 'mcp',
+    });
+    assert.equal(checkBlocked.status, 200);
+    assert.equal(checkBlocked.json.compatibility.blocked, true);
+    assert.equal(checkBlocked.json.compatibility.canInstall, false);
+
+    const benchOverview = await reqJson('GET', '/api/benchmarks');
+    assert.equal(benchOverview.status, 200);
+    assert.equal(benchOverview.json.ok, true);
+    const benchCmp = await reqJson('GET', '/api/benchmarks/compare?plugin=agy-fast');
+    assert.equal(benchCmp.status, 200);
+    assert.equal(benchCmp.json.ok, true);
+
+    const cleanupRes = await reqJson('POST', '/api/system/cleanup', { maxAgeDays: 7 });
+    assert.equal(cleanupRes.status, 200);
+    assert.equal(cleanupRes.json.ok, true);
+    assert.ok(cleanupRes.json.details && typeof cleanupRes.json.removedCount === 'number');
+
+    console.log('   ✓ v1.2.5 APIs (repos, history, protected remove guard, marketplace blocklist, benchmarks & system cleanup) OK.');
   } finally {
     serverChild.kill('SIGTERM');
     await sleep(200);
@@ -1718,17 +1892,10 @@ async function runPhase3IsolatedRestartCheck() {
     assert.equal(restartRes.status, 200);
     assert.equal(restartRes.json.restarting, true);
 
-    let uiAfter = null;
-    for (let i = 0; i < 40; i++) {
-      await sleep(200);
-      try {
-        const probe = await reqJson('GET', '/api/ui', null, {}, restartUrl);
-        if (probe.status === 200 && probe.json && probe.json.serverBootId !== boot1) {
-          uiAfter = probe.json;
-          break;
-        }
-      } catch {}
-    }
+    const uiAfter = await waitUntil(async () => {
+      const probe = await reqJson('GET', '/api/ui', null, {}, restartUrl);
+      return probe.status === 200 && probe.json && probe.json.serverBootId !== boot1 ? probe.json : null;
+    }, 8000, 50);
 
     assert.ok(uiAfter, 'Server mới phải tự bật lại thành công sau khi gọi /api/server/restart');
     assert.notEqual(uiAfter.serverPid, pid1);
@@ -1741,17 +1908,10 @@ async function runPhase3IsolatedRestartCheck() {
     // Restart lần 2 liên tiếp vẫn phải bật lại được
     const restartRes2 = await reqJson('POST', '/api/server/restart', {}, {}, restartUrl);
     assert.equal(restartRes2.status, 200);
-    let uiAfter2 = null;
-    for (let i = 0; i < 40; i++) {
-      await sleep(200);
-      try {
-        const probe = await reqJson('GET', '/api/ui', null, {}, restartUrl);
-        if (probe.status === 200 && probe.json && probe.json.serverBootId !== uiAfter.serverBootId) {
-          uiAfter2 = probe.json;
-          break;
-        }
-      } catch {}
-    }
+    const uiAfter2 = await waitUntil(async () => {
+      const probe = await reqJson('GET', '/api/ui', null, {}, restartUrl);
+      return probe.status === 200 && probe.json && probe.json.serverBootId !== uiAfter.serverBootId ? probe.json : null;
+    }, 8000, 50);
     assert.ok(uiAfter2, 'Restart lần 2 liên tiếp phải bật lại thành công');
     spawnedNewPid = Number(uiAfter2.serverPid) || spawnedNewPid;
     console.log(`   ✓ Restart liên tiếp lần 2 OK (PID -> ${spawnedNewPid}).`);

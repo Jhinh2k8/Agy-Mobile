@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <title>Pocket AGY v1.2</title>
+  <title>Pocket AGY v1.2.5</title>
   <link rel="stylesheet" href="/app.css" />
   <link rel="stylesheet" href="/features.css" />
   <link rel="stylesheet" id="serverActiveSkinLink" href="/api/ui/active.css" />
@@ -32,6 +32,7 @@
   <script src="/app-thinking.js" defer></script>
   <script src="/app-tabs.js" defer></script>
   <script src="/app-orchestrator.js" defer></script>
+  <script src="/app-v125.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/ui-customizer.js" defer></script>
 </head>
@@ -87,7 +88,7 @@
               <span class="slot-chip" id="slotChip" title="Slot model chạy đồng thời: 🔥 mạnh (high/xhigh/Auto) · 🍃 nhẹ (low/medium)">
                 <span class="slot-part" id="slotHeavy">🔥 0/2</span>
                 <span class="slot-sep" aria-hidden="true"></span>
-                <span class="slot-part" id="slotLight">🍃 0/2</span>
+                <span class="slot-part" id="slotLight">🍃 0/6</span>
               </span>
               <button type="button" class="token-badge-btn" id="tokenBadgeBtn" title="Chi tiết Context Window &amp; nén ngữ cảnh">
                 <span class="token-coin">🪙</span>
@@ -221,41 +222,27 @@
           </div>
         </div>
 
-        <div class="field-group settings-storage-box">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span id="attachmentsStatsText">📎 Kho đính kèm: Đang kiểm tra...</span>
-            <button type="button" class="btn-xs danger" id="cleanupAttachmentsBtn">🧹 Dọn file đính kèm cũ</button>
-          </div>
-          <label style="display:flex;align-items:center;gap:7px;margin-top:7px;cursor:pointer;color:#cbd5e1;">
-            <input type="checkbox" id="copyAttachToCwdToggle" style="width:16px;height:16px;accent-color:var(--accent);" />
-            Chép thêm bản sao file đính kèm vào <code>&lt;cwd&gt;/.agy-uploads/</code>
-          </label>
+        <div class="settings-tabs-bar" id="settingsTabsBar">
+          <button type="button" class="ui-tab-btn active" data-settingstab="quota">⚡ Quota &amp; Nick</button>
+          <button type="button" class="ui-tab-btn" data-settingstab="repos">🧩 Repo &amp; Hiệu năng</button>
+          <button type="button" class="ui-tab-btn" data-settingstab="system">🧠 Máy &amp; LAN</button>
+          <button type="button" class="ui-tab-btn" data-settingstab="ui">🎨 Giao diện &amp; Báo xong</button>
         </div>
 
-        <div class="field-group settings-storage-box" id="taskNotifyBox">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <!-- Dynamic RAM/Swap & Manual Slot Override -->
-            <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
-              <!-- Compact Status & Language Bar inside Settings -->
-            <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
-              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                <span class="slot-pill" id="quotaChipBadge" title="Quota">🔋 G:--% | C:--%</span>
-                <span class="slot-pill" id="ramChipBadge" title="RAM / Slots">🧠 --G (2/2)</span>
-              </div>
-              <select id="langSelect" class="select-sm" style="max-width:72px;padding:2px 6px;font-size:12px;" title="Language"><option value="vi">VI</option><option value="en">EN</option><option value="zh">ZH</option><option value="ja">JA</option><option value="es">ES</option><option value="ru">RU</option></select>
+        <!-- TAB 1: QUOTA & NICK -->
+        <div class="settings-pane active" id="settingsPaneQuota">
+          <div class="field-group settings-storage-box">
+            <div class="settings-row-flex settings-divider-b">
+              <span class="slot-pill" id="quotaChipBadge" title="Quota">🔋 G:--% | C:--%</span>
+              <button id="refreshQuotaBtn" type="button" class="btn-xs">🔄 Refresh Quota</button>
             </div>
-            <!-- 2-Pool Quota Tracker, Live Countdown & Smart Fallback -->
-            <div style="width:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span id="quotaGeminiText">🔋 Gemini Pool (4-*): 5h --% | Week --%</span>
-                <button id="refreshQuotaBtn" type="button" class="btn-xs">🔄 Refresh Quota</button>
-              </div>
+            <div class="settings-col-flex settings-divider-b">
+              <div id="quotaGeminiText">🔋 Gemini Pool (4-*): 5h --% | Week --%</div>
               <div id="quotaThirdPartyText" style="font-size:12px;color:#94a3b8;">🧩 Claude/GPT Pool: 5h --% | Week --%</div>
               <div id="quotaFallbackBanner" style="display:none;font-size:12px;padding:6px 8px;border-radius:6px;background:rgba(245,158,11,0.15);color:#fcd34d;border:1px solid rgba(245,158,11,0.35);"></div>
             </div>
-            <!-- Multi-Account Hot-Swap & Web OAuth Login -->
-            <div style="width:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <div class="settings-col-flex">
+              <div class="settings-row-flex">
                 <span id="accountLabelText">👤 Tài khoản AGY:</span>
                 <select id="accountSelect" class="select-sm" style="max-width:140px;"></select>
                 <button id="addAccountBtn" type="button" class="btn-xs">+ Thêm</button>
@@ -269,21 +256,79 @@
                 </div>
               </div>
             </div>
-            <span id="hwProfileStatusText">🧠 RAM/Slot: Scanning...</span>
+          </div>
+        </div>
+
+        <!-- TAB 2: REPO & HIỆU NĂNG -->
+        <div class="settings-pane" id="settingsPaneRepos">
+          <div class="field-group settings-storage-box">
+            <div class="v125-section-header">
+              <span class="v125-section-title" id="v125ReposSummary">🧩 Đang chờ nạp thông tin Repo/Plugin...</span>
+              <button type="button" class="btn-xs primary" id="v125ReposRefreshBtn">🔄 Làm mới</button>
+            </div>
+            <div class="v125-section-title" style="margin:6px 0 4px;">Plugins</div>
+            <div id="v125PluginsList"></div>
+            <div class="v125-section-title" style="margin:8px 0 4px;">Git Repos</div>
+            <div id="v125GitReposList"></div>
+            <div class="v125-section-title" style="margin:8px 0 4px;">Binaries</div>
+            <div id="v125BinariesList"></div>
+          </div>
+
+          <div class="field-group settings-storage-box">
+            <div class="v125-section-title" style="margin-bottom:6px;">📜 Lịch sử Xóa &amp; Cài lại</div>
+            <div id="v125HistoryList"></div>
+          </div>
+
+          <div class="field-group settings-storage-box">
+            <div class="v125-section-title" style="margin-bottom:6px;">🔎 Khám phá Repo &amp; Bộ lọc Chặn</div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
+              <input type="search" id="v125MarketSearchInput" class="input-control" placeholder="Tìm plugin / repo (VD: fast, memory...)" style="flex:1;min-width:140px;min-height:32px;padding:4px 8px;font-size:12px;" />
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#cbd5e1;cursor:pointer;">
+                <input type="checkbox" id="v125MarketGithubToggle" checked />
+                GitHub
+              </label>
+              <button type="button" class="btn-xs primary" id="v125MarketSearchBtn">🔍 Tìm</button>
+            </div>
+            <div id="v125MarketStatusNote" class="v125-card-meta" style="margin-bottom:6px;"></div>
+            <div id="v125MarketList"></div>
+          </div>
+
+          <div class="field-group settings-storage-box">
+            <div class="v125-section-title" style="margin-bottom:6px;">📊 So sánh Hiệu năng Trước/Sau</div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
+              <select id="v125BenchPluginSelect" class="select-sm" style="flex:1;min-width:120px;"></select>
+              <button type="button" class="btn-xs primary" id="v125BenchCompareBtn">📊 So sánh</button>
+              <button type="button" class="btn-xs" id="v125BenchSnapshotBtn">📸 Chụp mốc</button>
+              <button type="button" class="btn-xs" id="v125BenchAbBtn">⚖️ A/B Check</button>
+            </div>
+            <div id="v125BenchResultBox"></div>
+            <div class="v125-section-title" style="margin:8px 0 4px;">Mốc Snapshot gần đây</div>
+            <div id="v125BenchSnapshotsList"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: MÁY & LAN -->
+        <div class="settings-pane" id="settingsPaneSystem">
+          <div class="field-group settings-storage-box">
+            <div class="settings-row-flex settings-divider-b">
+              <span class="slot-pill" id="ramChipBadge" title="RAM / Slots">🧠 --G (2/6)</span>
+              <span id="hwProfileStatusText">🧠 RAM/Slot: Scanning...</span>
               <select id="hwOverrideSelect" class="select-sm" style="max-width:170px;">
                 <option value="auto">Auto (RAM/Swap)</option>
-                <option value="1/1">4GB Eco (1/1)</option>
-                <option value="1/2">6GB Mid (1/2)</option>
-                <option value="2/2">8GB Vivo (2/2)</option>
-                <option value="3/3">12GB High (3/3)</option>
-                <option value="4/4">16GB+ (4/4)</option>
-                <option value="6/6">PC Mode (6/6)</option>
+                <option value="1/2">4GB Eco (1/2)</option>
+                <option value="1/3">6GB Mid (1/3)</option>
+                <option value="2/6">8GB Vivo (2/6)</option>
+                <option value="3/6">12GB High (3/6)</option>
+                <option value="4/8">16GB+ (4/8)</option>
+                <option value="6/8">PC Mode (6/8)</option>
               </select>
             </div>
-            <!-- Termux Wake-Lock toggle (hidden on Desktop PC) -->
-            <!-- LAN-Only PIN Lock & Pure SVG QR Code -->
-            <div style="width:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <div id="wakeLockRow" class="settings-row-flex settings-divider-b">
+              <span id="wakeLockStatusText">🔒 Wake-Lock (Chống Android ngủ nền): Đang tắt</span>
+              <button id="toggleWakeLockBtn" type="button" class="btn-xs">⚡ Bật Wake-Lock</button>
+            </div>
+            <div class="settings-col-flex">
+              <div class="settings-row-flex">
                 <span id="lanSecurityStatusText">📡 LAN PIN (Bypass 127.0.0.1): Đang tắt</span>
                 <button id="toggleLanQrBtn" type="button" class="btn-xs">📱 Mã QR SVG</button>
               </div>
@@ -294,65 +339,94 @@
               </div>
               <div id="lanQrBox" style="display:none;align-items:center;gap:10px;padding:6px;border-radius:6px;background:rgba(15,23,42,0.5);"></div>
             </div>
-            <div id="wakeLockRow" style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed rgba(148,163,184,0.2);">
-              <span id="wakeLockStatusText">🔒 Wake-Lock (Chống Android ngủ nền): Đang tắt</span>
-              <button id="toggleWakeLockBtn" type="button" class="btn-xs">⚡ Bật Wake-Lock</button>
+          </div>
+
+          <div class="field-group settings-storage-box">
+            <div class="settings-row-flex">
+              <span id="attachmentsStatsText">📎 Kho đính kèm: Đang kiểm tra...</span>
+              <button type="button" class="btn-xs danger" id="cleanupAttachmentsBtn">🧹 Dọn file đính kèm cũ</button>
             </div>
-            <span id="taskNotifyStatusText">🔔 Báo khi xong việc: Đang kiểm tra...</span>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <button type="button" class="btn-xs" id="testTaskNotifyBtn" title="Bắn thử thông báo mẫu lên điện thoại">🔔 Thử</button>
-              <button type="button" class="btn-xs primary" id="toggleTaskNotifyBtn">Bật báo xong</button>
+            <label style="display:flex;align-items:center;gap:7px;margin-top:7px;cursor:pointer;color:#cbd5e1;">
+              <input type="checkbox" id="copyAttachToCwdToggle" style="width:16px;height:16px;accent-color:var(--accent);" />
+              Chép thêm bản sao file đính kèm vào <code>&lt;cwd&gt;/.agy-uploads/</code>
+            </label>
+          </div>
+
+          <div class="field-group settings-storage-box">
+            <div class="settings-row-flex">
+              <span id="v125SystemCleanupStatus">🧹 Dọn rác hệ thống (tmp, spills, attachments &gt; 7 ngày)</span>
+              <button type="button" class="btn-xs danger" id="v125SystemCleanupBtn">🧹 Dọn rác hệ thống</button>
             </div>
           </div>
-          <div id="taskNotifyOptionsRow" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;padding-top:7px;border-top:1px solid rgba(148,163,184,0.14);">
-            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#cbd5e1;">
-                <input type="checkbox" id="taskNotifyVibrateToggle" checked style="width:15px;height:15px;accent-color:var(--accent);" />
-                📳 Rung
-              </label>
-              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#cbd5e1;">
-                <input type="checkbox" id="taskNotifyTtsToggle" style="width:15px;height:15px;accent-color:var(--accent);" />
-                🔊 Giọng nói
-              </label>
+
+          <div class="field-group settings-grid-2">
+            <button type="button" class="btn btn-new-session" id="newSessionPanelBtn" style="width: 100%;">
+              🗑️ Xóa &amp; Phiên mới
+            </button>
+            <button type="button" class="btn" id="restartServerBtn" style="width: 100%; border-color: rgba(245, 158, 11, 0.45); color: #fde68a;">
+              🔄 Khởi động lại Server
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB 4: GIAO DIỆN & BÁO XONG -->
+        <div class="settings-pane" id="settingsPaneUi">
+          <div class="field-group settings-storage-box">
+            <div class="settings-row-flex">
+              <span>🌐 Ngôn ngữ giao diện</span>
+              <select id="langSelect" class="select-sm" style="max-width:90px;padding:2px 6px;font-size:12px;" title="Language"><option value="vi">VI</option><option value="en">EN</option><option value="zh">ZH</option><option value="ja">JA</option><option value="es">ES</option><option value="ru">RU</option></select>
             </div>
-            <select id="taskNotifyMinSecSelect" class="select-control" style="width:auto;min-height:28px;padding:3px 8px;font-size:11.5px;">
-              <option value="0">Mọi lượt xong</option>
-              <option value="8" selected>≥ 8s / đóng Web</option>
-              <option value="20">≥ 20s / đóng Web</option>
-            </select>
           </div>
-        </div>
 
-        <div class="field-group settings-storage-box" id="quickNotifyBox">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span id="quickNotifyStatusText">📲 Thanh giao lệnh nhanh (Thông báo): Đang kiểm tra...</span>
-            <button type="button" class="btn-xs primary" id="toggleQuickNotifyBtn">⚡ Ghim lên thông báo</button>
+          <div class="field-group settings-storage-box" id="taskNotifyBox">
+            <div class="settings-row-flex">
+              <span id="taskNotifyStatusText">🔔 Báo khi xong việc: Đang kiểm tra...</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn-xs" id="testTaskNotifyBtn" title="Bắn thử thông báo mẫu lên điện thoại">🔔 Thử</button>
+                <button type="button" class="btn-xs primary" id="toggleTaskNotifyBtn">Bật báo xong</button>
+              </div>
+            </div>
+            <div id="taskNotifyOptionsRow" class="settings-row-flex" style="margin-top:8px;padding-top:7px;border-top:1px solid rgba(148,163,184,0.14);">
+              <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#cbd5e1;">
+                  <input type="checkbox" id="taskNotifyVibrateToggle" checked style="width:15px;height:15px;accent-color:var(--accent);" />
+                  📳 Rung
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#cbd5e1;">
+                  <input type="checkbox" id="taskNotifyTtsToggle" style="width:15px;height:15px;accent-color:var(--accent);" />
+                  🔊 Giọng nói
+                </label>
+              </div>
+              <select id="taskNotifyMinSecSelect" class="select-control" style="width:auto;min-height:28px;padding:3px 8px;font-size:11.5px;">
+                <option value="0">Mọi lượt xong</option>
+                <option value="8" selected>≥ 8s / đóng Web</option>
+                <option value="20">≥ 20s / đóng Web</option>
+              </select>
+            </div>
           </div>
-        </div>
 
-        <div class="field-group settings-storage-box" id="pwaInstallBox">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span id="pwaStatusText">📱 App Fullscreen (PWA): Ẩn thanh địa chỉ như ứng dụng gốc</span>
-            <button type="button" class="btn-xs primary" id="installPwaBtn">📲 Cài App PWA</button>
+          <div class="field-group settings-storage-box" id="quickNotifyBox">
+            <div class="settings-row-flex">
+              <span id="quickNotifyStatusText">📲 Thanh giao lệnh nhanh (Thông báo): Đang kiểm tra...</span>
+              <button type="button" class="btn-xs primary" id="toggleQuickNotifyBtn">⚡ Ghim lên thông báo</button>
+            </div>
           </div>
-        </div>
 
-        <div class="field-group settings-grid-2">
-          <button type="button" class="btn" id="openSubagentsFromSettingsBtn" style="width: 100%;">
-            🤖 Subagents &amp; Models
-          </button>
-          <button type="button" class="btn" id="openUiFromSettingsBtn" style="width: 100%;">
-            🎨 Hình nền &amp; Custom UI
-          </button>
-        </div>
+          <div class="field-group settings-storage-box" id="pwaInstallBox">
+            <div class="settings-row-flex">
+              <span id="pwaStatusText">📱 App Fullscreen (PWA): Ẩn thanh địa chỉ như ứng dụng gốc</span>
+              <button type="button" class="btn-xs primary" id="installPwaBtn">📲 Cài App PWA</button>
+            </div>
+          </div>
 
-        <div class="field-group settings-grid-2">
-          <button type="button" class="btn btn-new-session" id="newSessionPanelBtn" style="width: 100%;">
-            🗑️ Xóa &amp; Phiên mới
-          </button>
-          <button type="button" class="btn" id="restartServerBtn" style="width: 100%; border-color: rgba(245, 158, 11, 0.45); color: #fde68a;">
-            🔄 Khởi động lại Server
-          </button>
+          <div class="field-group settings-grid-2">
+            <button type="button" class="btn" id="openSubagentsFromSettingsBtn" style="width: 100%;">
+              🤖 Subagents &amp; Models
+            </button>
+            <button type="button" class="btn" id="openUiFromSettingsBtn" style="width: 100%;">
+              🎨 Hình nền &amp; Custom UI
+            </button>
+          </div>
         </div>
       </div>
     </header>
@@ -603,38 +677,80 @@
     </div>
   </div>
 
-  <!-- Hộp thoại Orchestrator & Điều phối Đa Agent (🎛️) -->
+  <!-- Hộp thoại Orchestrator v2 & Điều phối Đa Agent (🎛️) -->
   <div class="ui-modal-backdrop" id="orchestratorModalBackdrop" aria-hidden="true">
-    <div class="ui-modal" role="dialog" aria-label="Orchestrator và Điều phối Đa Agent">
+    <div class="ui-modal orch-modal" role="dialog" aria-label="Orchestrator v2 và Điều phối Đa Agent">
       <div class="ui-modal-header">
-        <div class="ui-modal-title">🎛️ Orchestrator &amp; Điều phối</div>
-        <div style="display:flex; gap:6px;">
-          <button type="button" class="btn-xs" id="orchRefreshBtn" title="Làm mới trạng thái">↻ Làm mới</button>
-          <button type="button" class="btn-xs" id="closeOrchestratorModalBtn">Đóng ✕</button>
+        <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+          <div class="ui-modal-title">🎛️ Orchestrator v2</div>
+          <span class="orch-live-badge offline" id="orchLiveBadge">○ Offline</span>
+        </div>
+        <div style="display:flex; gap:6px; flex-shrink:0;">
+          <button type="button" class="btn-xs" id="orchRefreshBtn" title="Làm mới trạng thái">↻</button>
+          <button type="button" class="btn-xs danger" id="orchStopAllBtn" title="Dừng tất cả worker đang chạy">⏹ Dừng tất cả</button>
+          <button type="button" class="btn-xs" id="closeOrchestratorModalBtn" title="Đóng">✕</button>
         </div>
       </div>
-      <div class="ui-modal-body">
-        <div class="skin-item-meta" id="orchCwdLabel" style="margin-bottom:10px;">📁 /root/pocket-agy</div>
 
-        <div class="sa-form-card" style="margin-bottom:12px;">
-          <div class="sa-form-title">🚀 Chạy Song Song Nhiều Worker (Mỗi Worker = 1 Tab)</div>
-          <div id="orchWorkersDraftList"></div>
-          <div class="inline-row" style="justify-content:space-between; margin-top:6px;">
-            <button type="button" class="btn-xs" id="orchAddWorkerBtn">+ Thêm Worker</button>
-            <button type="button" class="btn-xs primary" id="orchLaunchBtn">🚀 Chạy Song Song</button>
+      <div class="orch-kpi-bar">
+        <div class="skin-item-meta" id="orchCwdLabel">📁 /root/pocket-agy</div>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span class="orch-slot-pill" id="orchSlotsSummary">🔥 0/2 · 🍃 0/6</span>
+          <span class="orch-slot-pill" id="orchStatsStrip">0 chạy · 0 chờ · 0 xong</span>
+        </div>
+      </div>
+
+      <div class="ui-tabs" id="orchModalTabs">
+        <button type="button" class="ui-tab-btn active" data-orchtab="dispatch">🚀 Giao việc</button>
+        <button type="button" class="ui-tab-btn" data-orchtab="monitor">📡 Giám sát</button>
+        <button type="button" class="ui-tab-btn" data-orchtab="board">💬 Bảng tin</button>
+      </div>
+
+      <div class="ui-modal-body">
+        <!-- TAB 1: GIAO VIỆC -->
+        <div class="ui-pane active" id="orchPaneDispatch">
+          <div class="sa-form-card" style="margin-bottom:10px;">
+            <input type="text" id="orchGoalInput" class="input-control" placeholder="Mục tiêu chung của đợt chạy (tùy chọn)..." style="min-height:36px; padding:6px 10px; margin-bottom:8px;" />
+            <div class="inline-row" style="justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+              <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:#cbd5e1; cursor:pointer;">
+                <input type="checkbox" id="orchReuseTabToggle" checked />
+                <span>Tái sử dụng tab @subagent cùng workspace</span>
+              </label>
+              <button type="button" class="btn-xs" id="orchPresetBeFeBtn">⚡ 2 Worker (BE + FE)</button>
+            </div>
+            <div id="orchWorkersDraftList"></div>
+            <div class="inline-row" style="justify-content:space-between; margin-top:8px;">
+              <button type="button" class="btn-xs" id="orchAddWorkerBtn">+ Thêm Worker</button>
+              <button type="button" class="btn-xs primary" id="orchLaunchBtn">🚀 Khởi chạy</button>
+            </div>
           </div>
         </div>
 
-        <div id="orchConflictsBox" class="sa-form-card" style="display:none; margin-bottom:10px; border-color:rgba(248,113,113,0.5);"></div>
+        <!-- TAB 2: GIÁM SÁT -->
+        <div class="ui-pane" id="orchPaneMonitor">
+          <div id="orchConflictsBox" class="orch-conflict-banner" style="display:none;"></div>
+          <div class="inline-row" style="justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <div style="font-size:12.5px; font-weight:600;">📡 Tiến độ Run &amp; Task</div>
+            <button type="button" class="btn-xs" id="orchClearRunsBtn">🧹 Xóa lịch sử xong</button>
+          </div>
+          <div id="orchRunsList" style="margin-bottom:12px;"></div>
+          <div style="font-size:12.5px; font-weight:600; margin-bottom:6px;">👥 Agent đang hoạt động</div>
+          <div id="orchPeersList"></div>
+        </div>
 
-        <div style="font-size:12.5px; font-weight:600; margin-bottom:6px;">👥 Worker &amp; Agent trong Workspace</div>
-        <div id="orchPeersList" style="margin-bottom:12px;"></div>
-
-        <div style="font-size:12.5px; font-weight:600; margin-bottom:6px;">📋 Bảng Tin Điều Phối (/api/coord)</div>
-        <div id="orchBoardMessages" style="max-height:170px; overflow-y:auto; margin-bottom:8px;"></div>
-        <div class="inline-row" style="gap:6px;">
-          <input type="text" id="orchMsgInput" class="input-control" placeholder="Gửi chỉ thị chung cho các Agent đang chạy..." style="min-height:36px; padding:6px 10px;" />
-          <button type="button" class="btn-xs primary" id="orchSendMsgBtn" style="flex-shrink:0;">Gửi</button>
+        <!-- TAB 3: BẢNG TIN -->
+        <div class="ui-pane" id="orchPaneBoard">
+          <div id="orchBoardMessages" class="orch-board-list"></div>
+          <div class="inline-row" style="justify-content:space-between; gap:6px; margin-bottom:6px;">
+            <select id="orchMsgTargetSelect" class="input-control" style="min-height:34px; padding:4px 8px; font-size:12px;">
+              <option value="*">📢 Tất cả Agent (*)</option>
+            </select>
+            <button type="button" class="btn-xs" id="orchClearBoardBtn" style="flex-shrink:0;">🧹 Xóa bảng tin</button>
+          </div>
+          <div class="inline-row" style="gap:6px;">
+            <input type="text" id="orchMsgInput" class="input-control" placeholder="Gửi chỉ thị tới Agent..." style="min-height:36px; padding:6px 10px;" />
+            <button type="button" class="btn-xs primary" id="orchSendMsgBtn" style="flex-shrink:0;">Gửi</button>
+          </div>
         </div>
       </div>
     </div>

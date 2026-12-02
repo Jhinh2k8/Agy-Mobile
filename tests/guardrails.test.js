@@ -87,6 +87,12 @@ guard('2. Thứ tự LAN PIN Guard & Deep-Sleep trong HTTP router (server.js)', 
     '/api/quota',
     '/api/system/hardware',
     '/api/clipboard',
+    '/api/orchestrator/state',
+    '/api/orchestrator/dispatch',
+    '/api/repos',
+    '/api/marketplace',
+    '/api/benchmarks',
+    '/api/system/cleanup',
   ];
   for (const route of protectedRoutes) {
     const rIdx = router.indexOf(`'${route}'`);
@@ -161,9 +167,9 @@ guard('4. Nối dây script public/, đồng bộ CACHE_NAME SW, intent Termux &
     );
   }
 
-  const swVer = sw.match(/const\s+CACHE_NAME\s*=\s*['"]pocket-agy-shell-(v\d+\.\d+)['"]/);
-  const titleVer = html.match(/<title>[^<]*?(v\d+\.\d+)[^<]*?<\/title>/);
-  assert.ok(swVer && titleVer, 'Không tìm thấy phiên bản vX.Y trong sw.js hoặc <title> index.html');
+  const swVer = sw.match(/const\s+CACHE_NAME\s*=\s*['"]pocket-agy-shell-(v\d+\.\d+(?:\.\d+)?)['"]/);
+  const titleVer = html.match(/<title>[^<]*?(v\d+\.\d+(?:\.\d+)?)[^<]*?<\/title>/);
+  assert.ok(swVer && titleVer, 'Không tìm thấy phiên bản vX.Y(.Z) trong sw.js hoặc <title> index.html');
   assert.strictEqual(swVer[1], titleVer[1], `Lệch phiên bản cache SW (${swVer[1]}) và <title> HTML (${titleVer[1]})`);
 
   assert.ok(
@@ -481,11 +487,275 @@ guard('10. Dynamic maxTotalSlots, isTestMockMode, WarmPool null-guard & chống 
     appJs.includes('els.addAccountBtn.addEventListener') && !appJs.includes('els.createAccountBtn'),
     'public/app.js phải gắn sự kiện cho els.addAccountBtn thay vì els.createAccountBtn'
   );
+
+  const { createAgentCoordinator } = require('../lib/agent-coord');
+  const coord = createAgentCoordinator();
+  coord.registerTurn({ turnId: 'gt1', tabId: 'gtab1', cwd: '/tmp/guard-orch-ws', mode: 'auto', displayPrompt: 'T1' });
+  coord.registerTurn({ turnId: 'gt2', tabId: 'gtab2', cwd: '/tmp/guard-orch-ws', mode: 'auto', displayPrompt: 'T2' });
+  coord.recordToolStep('gt1', {
+    step_type: 'tool',
+    tool_name: 'mcp_agy-fast_fast_apply_edits',
+    tool_info: { parameters: { edits: [{ path: 'lib/shared.js' }] } },
+  });
+  coord.recordToolStep('gt2', {
+    step_type: 'tool',
+    tool_name: 'edit_file',
+    tool_info: { parameters: { Path: 'lib/shared.js' } },
+  });
+  const globalSnap = coord.getStatusSnapshot({ cwd: '/tmp/guard-orch-ws' });
+  assert.ok(
+    globalSnap.conflicts.some((c) => c.kind === 'concurrent_write_conflict' && c.file === 'lib/shared.js'),
+    'agent-coord phải phát hiện ghi qua apply_edits và trả conflicts toàn workspace khi không truyền tabId'
+  );
+});
+
+// 11) Repo Manager Whitelist, Symlink Escape, History & Blocked Reinstall
+guard('11. Chốt bảo vệ Repo Manager (chống .., symlink thoát thư mục, protected paths & lịch sử cài lại)', async () => {
+  const { createRepoManager } = require('../lib/repo-manager');
+  const { evaluateCompatibility } = require('../lib/repo-marketplace');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-repo-'));
+  try {
+    const dataDir = path.join(root, 'data');
+    const pluginsDir = path.join(root, 'plugins');
+    const reposRoot = path.join(root, 'repos');
+    const outsideDir = path.join(root, 'outside-secret');
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.mkdirSync(pluginsDir, { recursive: true });
+    fs.mkdirSync(reposRoot, { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+
+    const validPlugin = path.join(pluginsDir, 'demo-plugin');
+    fs.mkdirSync(validPlugin, { recursive: true });
+    fs.writeFileSync(path.join(validPlugin, 'plugin.json'), JSON.stringify({ name: 'demo-plugin', version: '1.0.0' }));
+
+    const escapeLink = path.join(reposRoot, 'escape-link');
+    fs.symlinkSync(outsideDir, escapeLink, 'dir');
+
+    const mgr = createRepoManager({
+      dataDir,
+      pluginsDir,
+      reposRoot,
+      agyBin: '/nonexistent/agy',
+      marketplace: { evaluateCompatibility },
+    });
+
+    assert.strictEqual(mgr.validateRemovablePath('/root/pocket-agy').ok, false, 'Phải chặn xóa /root/pocket-agy');
+    assert.strictEqual(mgr.validateRemovablePath('/root/.gemini/gemini-credentials.json').ok, false, 'Phải chặn xóa gemini-credentials.json');
+    assert.strictEqual(mgr.validateRemovablePath('/root/.pocket-agy/accounts').ok, false, 'Phải chặn xóa /root/.pocket-agy/accounts');
+    assert.strictEqual(mgr.validateRemovablePath(`${pluginsDir}/../outside-secret`).ok, false, 'Phải chặn .. thoát thư mục');
+    assert.strictEqual(mgr.validateRemovablePath(escapeLink).ok, false, 'Phải chặn symlink thoát ra ngoài reposRoot');
+    assert.strictEqual(mgr.validateRemovablePath(pluginsDir).ok, false, 'Phải chặn xóa chính pluginsDir');
+    assert.strictEqual(mgr.validateRemovablePath(validPlugin).ok, true, 'Phải cho phép xóa plugin hợp lệ trong pluginsDir');
+
+    const rmRes = await mgr.removeItem({ type: 'plugin', name: 'demo-plugin', path: validPlugin, reason: 'guard_test' });
+    assert.strictEqual(rmRes.ok, true);
+    assert.strictEqual(fs.existsSync(validPlugin), false, 'Plugin hợp lệ phải bị xóa sau removeItem');
+    const hist = mgr.getHistory();
+    assert.strictEqual(hist.entries[0].action, 'remove');
+    assert.strictEqual(hist.entries[0].name, 'demo-plugin');
+
+    // Chèn bản ghi lịch sử thuộc blocklist và xác minh reinstall bị chặn 403
+    const brokenHist = await mgr.removeItem({
+      type: 'plugin',
+      name: 'macos-applescript-mcp',
+      path: (() => {
+        const p = path.join(pluginsDir, 'macos-applescript-mcp');
+        fs.mkdirSync(p, { recursive: true });
+        return p;
+      })(),
+      reason: 'test_blocked_reinstall',
+    });
+    let reinstallBlockedErr = null;
+    try {
+      await mgr.reinstallFromHistory({ historyId: brokenHist.historyEntry.id, confirm: true });
+    } catch (e) {
+      reinstallBlockedErr = e;
+    }
+    assert.ok(reinstallBlockedErr && reinstallBlockedErr.statusCode === 403, 'Phải chặn cài lại repo/plugin nằm trong blocklist (403)');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// 12) Compatibility Blocklist & Benchmark Aggregator
+guard('12. Bộ lọc chặn Marketplace không tương thích & tổng hợp Benchmark Trước/Sau an toàn', () => {
+  const { evaluateCompatibility } = require('../lib/repo-marketplace');
+  const { aggregateComparison } = require('../lib/repo-benchmark');
+
+  const winOnly = evaluateCompatibility({ id: 'win-tool', name: 'win-tool', platforms: ['win32'], type: 'mcp' });
+  assert.strictEqual(winOnly.blocked, true);
+  assert.strictEqual(winOnly.canInstall, false);
+
+  const nativeHeavy = evaluateCompatibility({ id: 'heavy-cpp', name: 'heavy-cpp', platforms: ['linux'], arch: ['arm64'], tags: ['node-gyp'], requiresBuild: true });
+  assert.strictEqual(nativeHeavy.blocked, true);
+  assert.strictEqual(nativeHeavy.canInstall, false);
+
+  const noManifest = evaluateCompatibility({ id: 'no-man', name: 'no-man', type: 'plugin', hasManifest: false, platforms: ['linux'], arch: ['arm64'] });
+  assert.strictEqual(noManifest.blocked, true);
+  assert.strictEqual(noManifest.canInstall, false);
+
+  const usable = evaluateCompatibility({ id: 'agy-fast', name: 'agy-fast', type: 'plugin', hasManifest: true, platforms: ['linux', 'android'], arch: ['arm64'] });
+  assert.strictEqual(usable.blocked, false);
+  assert.strictEqual(usable.canInstall, true);
+
+  const samples = [
+    { ts: 100, elapsedMs: 2000, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 0, toolCount: 4, enabledPlugins: [] },
+    { ts: 200, elapsedMs: 1000, inputTokens: 500, outputTokens: 100, cacheReadTokens: 500, toolCount: 2, enabledPlugins: ['agy-fast'] },
+  ];
+  const cmp = aggregateComparison(samples, { pluginName: 'agy-fast' });
+  assert.strictEqual(cmp.mode, 'plugin_presence');
+  assert.strictEqual(cmp.before.avgElapsedMs, 2000);
+  assert.strictEqual(cmp.after.avgElapsedMs, 1000);
+  assert.strictEqual(cmp.deltaPct.elapsedMs, -50);
+  assert.strictEqual(cmp.deltaPct.cacheHitPct, null, 'Mẫu số 0 phải trả null thay vì NaN/Infinity');
+  assert.strictEqual(cmp.lowSampleWarning, true, 'Dưới 3 mẫu mỗi nhóm phải bật lowSampleWarning');
+});
+
+// 13) Hardware RAM/Swap 6-tier Asymmetric, RAM Admission, WarmPool Idle Cap & Borrowing
+guard('13. Hardware RAM/Swap 6-tier bất đối xứng, RAM Admission, WarmPool Idle Cap & Borrowing', () => {
+  const {
+    HARDWARE_PROFILES,
+    normalizeProfileKey,
+    scanSystemMemory,
+    evaluateRamAdmission,
+    resolveHardwareProfile,
+    getModelTier,
+  } = require('../lib/model-tier');
+  const { inspectModelThinking } = require('../lib/model-thinking');
+  const { createExecRegistry } = require('../lib/exec-registry');
+  const { createAgyRunner } = require('../lib/agy-runner');
+
+  for (const key of ['1/2', '1/3', '2/6', '3/6', '4/8', '6/8']) {
+    assert.ok(HARDWARE_PROFILES[key], `Thiếu bậc bất đối xứng ${key} trong HARDWARE_PROFILES`);
+  }
+  assert.strictEqual(normalizeProfileKey('2/2'), '2/6', 'Alias cũ 2/2 phải map về 2/6');
+  assert.strictEqual(normalizeProfileKey('6/6'), '6/8', 'Alias cũ 6/6 phải map về 6/8');
+
+  const mem8g = [
+    'MemTotal:       7800000 kB',
+    'MemAvailable:   2400000 kB',
+    'SwapTotal:      8388608 kB',
+    'SwapFree:       5000000 kB',
+  ].join('\n');
+  const prof8g = resolveHardwareProfile({ overrideMode: 'auto', meminfoText: mem8g, isDesktopPc: false });
+  assert.strictEqual(prof8g.tierKey, '2/6');
+  assert.strictEqual(prof8g.maxHeavySlots, 2);
+  assert.strictEqual(prof8g.maxLightSlots, 6);
+  assert.strictEqual(prof8g.maxIdleWarmWorkers, 2);
+
+  const memOk = scanSystemMemory({
+    meminfoText: 'MemTotal: 7800000 kB\nMemAvailable: 1200000 kB\nSwapTotal: 8388608 kB\nSwapFree: 7000000 kB',
+  });
+  assert.strictEqual(memOk.pressureLevel, 'ok');
+
+  const memWarnRam = scanSystemMemory({
+    meminfoText: 'MemTotal: 7800000 kB\nMemAvailable: 700000 kB\nSwapTotal: 8388608 kB\nSwapFree: 7000000 kB',
+  });
+  assert.strictEqual(memWarnRam.pressureLevel, 'warn');
+
+  const memWarnZram = scanSystemMemory({
+    meminfoText: 'MemTotal: 7800000 kB\nMemAvailable: 1000000 kB\nSwapTotal: 1048576 kB\nSwapFree: 100000 kB',
+  });
+  assert.strictEqual(memWarnZram.pressureLevel, 'warn');
+
+  const memCritical = scanSystemMemory({
+    meminfoText: 'MemTotal: 7800000 kB\nMemAvailable: 400000 kB\nSwapTotal: 8388608 kB\nSwapFree: 5000000 kB',
+  });
+  assert.strictEqual(memCritical.pressureLevel, 'critical');
+  assert.strictEqual(memCritical.lowMemoryPressure, true);
+
+  const memLowHeadroom = 'MemTotal: 7800000 kB\nMemAvailable: 900000 kB\nSwapTotal: 8388608 kB\nSwapFree: 5000000 kB';
+  const admBlocked = evaluateRamAdmission({
+    tier: 'light',
+    isFree: false,
+    inFlightSpawns: 2,
+    activeWorkers: 1,
+    meminfoText: memLowHeadroom,
+  });
+  assert.strictEqual(admBlocked.allowed, false, 'Phải chặn khi projectedAvailMb < 450MB và activeWorkers > 0');
+
+  const memTiny = 'MemTotal: 7800000 kB\nMemAvailable: 300000 kB\nSwapTotal: 8388608 kB\nSwapFree: 5000000 kB';
+  const admFloor = evaluateRamAdmission({
+    tier: 'heavy',
+    isFree: false,
+    inFlightSpawns: 2,
+    activeWorkers: 0,
+    meminfoText: memTiny,
+  });
+  assert.strictEqual(admFloor.allowed, true, 'Phải luôn cho phép khi activeWorkers === 0 (emergency 1-slot floor)');
+
+  const admFreeOk = evaluateRamAdmission({
+    tier: 'light',
+    isFree: true,
+    inFlightSpawns: 2,
+    activeWorkers: 2,
+    meminfoText: memTiny,
+  });
+  assert.strictEqual(admFreeOk.allowed, true, 'Phải cho phép free/* khi availMb >= 220MB');
+
+  const admFreeLow = evaluateRamAdmission({
+    tier: 'light',
+    isFree: true,
+    inFlightSpawns: 0,
+    activeWorkers: 2,
+    meminfoText: 'MemTotal: 7800000 kB\nMemAvailable: 180000 kB\nSwapTotal: 8388608 kB\nSwapFree: 5000000 kB',
+  });
+  assert.strictEqual(admFreeLow.allowed, false, 'Phải chặn free/* khi availMb < 220MB và activeWorkers > 0');
+
+  assert.strictEqual(getModelTier('gemini-pro-orchestrator-neon', 'low'), 'heavy');
+  assert.strictEqual(inspectModelThinking('free/gpt-oss').supportsThinking, false);
+
+  const reg = createExecRegistry({ slotLimits: { heavy: 2, light: 2 }, tiers: ['heavy', 'light'] });
+  reg.setSlotLimits({ allowLightBorrowHeavy: true, exemptFree: true });
+  reg.registerTurn({ turnId: 'h1', tabId: 'th1', tier: 'heavy', isFree: false, completed: false });
+  reg.registerTurn({ turnId: 'l1', tabId: 'tl1', tier: 'light', isFree: false, completed: false });
+  reg.registerTurn({ turnId: 'l2', tabId: 'tl2', tier: 'light', isFree: false, completed: false });
+
+  assert.strictEqual(reg.beginSetup('tl3').ok, true);
+  assert.strictEqual(reg.assignTier('tl3', 'light').ok, true, 'Light phải mượn được heavy slot trống khi allowLightBorrowHeavy=true');
+  reg.endSetup('tl3');
+  reg.registerTurn({ turnId: 'l3', tabId: 'tl3', tier: 'light', isFree: false, completed: false });
+
+  assert.strictEqual(reg.beginSetup('tl4').ok, false, 'Đầy 4/4 agy slots phải từ chối turn agy mới');
+  assert.strictEqual(reg.beginSetup('tfree', { isFree: true }).ok, true, 'free/* không được chiếm slot agy khi exemptFree=true');
+  assert.strictEqual(reg.assignTier('tfree', 'light', { isFree: true }).ok, true);
+  reg.endSetup('tfree');
+
+  const runner = createAgyRunner({
+    resolveAgyBin: () => '/bin/true',
+    buildChildEnv: () => ({}),
+    getAttachmentsDir: () => os.tmpdir(),
+  });
+  const wp1 = runner.setWarmPoolLimits({
+    enabled: true,
+    perTierMap: { heavy: 1, light: 2 },
+    total: 4,
+    maxIdle: 2,
+    idleTimeoutMs: 720000,
+  });
+  assert.strictEqual(wp1.maxWarmPerTierMap.heavy, 1);
+  assert.strictEqual(wp1.maxWarmPerTierMap.light, 2);
+  assert.strictEqual(wp1.maxIdleWarmWorkers, 2);
+  assert.strictEqual(wp1.workerIdleTimeoutMs, 720000);
+
+  const wp2 = runner.setWarmPoolLimits({
+    enabled: true,
+    perTier: null,
+    perTierMap: null,
+    total: undefined,
+    maxIdle: null,
+    idleTimeoutMs: undefined,
+  });
+  assert.strictEqual(wp2.maxWarmPerTierMap.heavy, 1);
+  assert.strictEqual(wp2.maxWarmPerTierMap.light, 2);
+  assert.strictEqual(wp2.maxWarmWorkers, 4);
+  assert.strictEqual(wp2.maxIdleWarmWorkers, 2);
+  assert.strictEqual(wp2.workerIdleTimeoutMs, 720000);
 });
 
 (async () => {
   const t0 = Date.now();
-  console.log('=== Pocket AGY Anti-AI Guardrails (10 chốt chặn) ===');
+  console.log('=== Pocket AGY Anti-AI Guardrails (13 chốt chặn) ===');
   let passed = 0;
   for (const c of checks) {
     try {

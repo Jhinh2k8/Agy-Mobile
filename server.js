@@ -10,10 +10,21 @@ const zlib = require('node:zlib');
 const { spawn } = require('node:child_process');
 
 const supervisor = require('./lib/supervisor');
-const { TIER_HEAVY, TIER_LIGHT, getModelTier, tierLabel, HARDWARE_PROFILES, resolveHardwareProfile, isTestMockMode } = require('./lib/model-tier');
+const {
+  TIER_HEAVY,
+  TIER_LIGHT,
+  getModelTier,
+  tierLabel,
+  HARDWARE_PROFILES,
+  normalizeProfileKey,
+  evaluateRamAdmission,
+  resolveHardwareProfile,
+  isTestMockMode,
+} = require('./lib/model-tier');
 const { createQuotaTracker } = require('./lib/quota-tracker');
 const { createAccountManager } = require('./lib/account-manager');
 const { createLanSecurityManager } = require('./lib/lan-security');
+const termuxBridge = require('./lib/termux-bridge');
 
 // Chạy `node server.js` trực tiếp -> thành supervisor giữ tiến trình cha sống,
 // còn server thật chạy ở tiến trình con (để restart không bị proot --kill-on-exit dọn mất).
@@ -46,6 +57,11 @@ const { createClipboardManager } = require('./lib/clipboard');
 const { createUiManager, acceptsGzip } = require('./lib/ui-manager');
 const { createAgyRunner, stripAnsi, terminateChildProcess } = require('./lib/agy-runner');
 const { createAgentCoordinator } = require('./lib/agent-coord');
+const { createOrchestratorEngine } = require('./lib/orchestrator');
+const { createRepoManager } = require('./lib/repo-manager');
+const { createRepoMarketplace } = require('./lib/repo-marketplace');
+const { createRepoBenchmark } = require('./lib/repo-benchmark');
+const { runSystemCleanup } = require('./lib/system-cleanup');
 const {
   parseBtwCommand,
   resolveBtwExecutionConfig,
@@ -70,12 +86,12 @@ const MAX_ATTACHMENT_BYTES = Number(process.env.POCKET_AGY_MAX_ATTACHMENT_BYTES)
 const WORKER_IDLE_TIMEOUT_MS = Number(process.env.POCKET_AGY_WORKER_IDLE_MS) || 60 * 60 * 1000;
 const MAX_WARM_WORKERS = Math.max(1, Math.min(4, Number(process.env.POCKET_AGY_MAX_WARM_WORKERS) || 3));
 const SSE_HEARTBEAT_MS = 10 * 1000;
-const MAX_TURN_BUFFER_BYTES = 16 * 1024 * 1024;
+const MAX_TURN_BUFFER_BYTES = 4 * 1024 * 1024;
 const MAX_HEAVY_SLOTS = Math.max(0, Math.min(4, Number(process.env.POCKET_AGY_MAX_HEAVY_SLOTS) || 2));
 const MAX_LIGHT_SLOTS = Math.max(0, Math.min(4, Number(process.env.POCKET_AGY_MAX_LIGHT_SLOTS) || 2));
 const SLOT_LIMITS = { [TIER_HEAVY]: MAX_HEAVY_SLOTS, [TIER_LIGHT]: MAX_LIGHT_SLOTS };
 const MAX_WARM_PER_TIER = 2;
-const MAX_ARCHIVED_TURNS_IN_RAM = 24;
+const MAX_ARCHIVED_TURNS_IN_RAM = 12;
 const BTW_TIMEOUT_MS = 90 * 1000;
 
 let isServerShuttingDown = false;
@@ -85,23 +101,45 @@ let resolvedAgyBinCache = '';
 ensureDirSync(DATA_DIR);
 
 /**
- * Gửi JSON (tự động nén Gzip cho payload lớn >= 2KB nếu trình duyệt hỗ trợ Accept-Encoding: gzip).
+ * Gửi JSON (tự động nén Gzip bất đồng bộ cho payload lớn >= 4KB nếu trình duyệt hỗ trợ Accept-Encoding: gzip).
  */
 function sendJson(res, statusCode, payload) {
   if (res.writableEnded || res.destroyed) return;
   const rawBuf = Buffer.from(JSON.stringify(payload), 'utf8');
   const req = res._req || null;
-  const shouldGzip = rawBuf.length >= 2048 && req && acceptsGzip(req);
-  const outBuf = shouldGzip ? zlib.gzipSync(rawBuf, { level: 5 }) : rawBuf;
+  const shouldGzip = rawBuf.length >= 4096 && req && acceptsGzip(req);
 
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    ...(rawBuf.length >= 2048 ? { Vary: 'Accept-Encoding' } : {}),
-    ...(shouldGzip ? { 'Content-Encoding': 'gzip' } : {}),
-    'Content-Length': outBuf.length,
+  const writeRaw = () => {
+    if (res.writableEnded || res.destroyed) return;
+    res.writeHead(statusCode, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...(rawBuf.length >= 4096 ? { Vary: 'Accept-Encoding' } : {}),
+      'Content-Length': rawBuf.length,
+    });
+    res.end(rawBuf);
+  };
+
+  if (!shouldGzip) {
+    writeRaw();
+    return;
+  }
+
+  zlib.gzip(rawBuf, { level: 3 }, (err, gzBuf) => {
+    if (res.writableEnded || res.destroyed) return;
+    if (err || !gzBuf) {
+      writeRaw();
+      return;
+    }
+    res.writeHead(statusCode, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      Vary: 'Accept-Encoding',
+      'Content-Encoding': 'gzip',
+      'Content-Length': gzBuf.length,
+    });
+    res.end(gzBuf);
   });
-  res.end(outBuf);
 }
 
 function readJsonBody(req) {
@@ -283,31 +321,62 @@ try {
   }
 } catch {}
 
-function syncHardwareLimits(forceOverride = null) {
+function syncHardwareLimits(forceOverride = null, { forceRefresh = false } = {}) {
   if (forceOverride !== null) {
-    currentHwOverride = String(forceOverride || 'auto').trim().toLowerCase();
+    currentHwOverride = normalizeProfileKey(forceOverride) || 'auto';
     try {
       writeJsonAtomicSync(HW_CONFIG_FILE, { overrideMode: currentHwOverride });
     } catch {}
   }
   const effectiveMode = isTestMockMode() && forceOverride === null ? 'auto' : currentHwOverride;
-  const hp = resolveHardwareProfile({ overrideMode: effectiveMode });
+  const hp = resolveHardwareProfile({ overrideMode: effectiveMode, forceRefresh });
   if (typeof execRegistry.setSlotLimits === 'function') {
-    execRegistry.setSlotLimits({ heavy: hp.maxHeavySlots, light: hp.maxLightSlots });
+    execRegistry.setSlotLimits({
+      heavy: hp.effectiveHeavySlots ?? hp.maxHeavySlots,
+      light: hp.effectiveLightSlots ?? hp.maxLightSlots,
+      allowLightBorrowHeavy: Boolean(hp.allowLightBorrowHeavy),
+      exemptFree: !isTestMockMode(),
+    });
   }
   if (typeof agyRunner.setWarmPoolLimits === 'function') {
     agyRunner.setWarmPoolLimits({
-      enabled: hp.warmPoolEnabled && !hp.memory.lowMemoryPressure,
+      enabled: hp.warmPoolEnabled && !hp.memory.lowMemoryPressure && hp.memory.pressureLevel !== 'warn',
       perTier: Math.max(hp.maxHeavySlots, hp.maxLightSlots),
-      total: hp.maxHeavySlots + hp.maxLightSlots,
+      perTierMap: hp.warmPerTier || { heavy: hp.maxHeavySlots, light: hp.maxLightSlots },
+      total: (hp.effectiveHeavySlots ?? hp.maxHeavySlots) + (hp.effectiveLightSlots ?? hp.maxLightSlots),
+      maxIdle: hp.maxIdleWarmWorkers,
+      idleTimeoutMs: hp.idleTimeoutMs,
     });
   }
-  if (hp.memory.lowMemoryPressure && typeof agyRunner.flushIdleWarmWorkers === 'function') {
-    agyRunner.flushIdleWarmWorkers('low_memory_pressure');
+  if (
+    hp.memory &&
+    (hp.memory.lowMemoryPressure ||
+      hp.memory.warnMemoryPressure ||
+      hp.memory.pressureLevel === 'warn' ||
+      hp.memory.pressureLevel === 'critical') &&
+    typeof agyRunner.flushIdleWarmWorkers === 'function'
+  ) {
+    agyRunner.flushIdleWarmWorkers('memory_pressure_' + (hp.memory.pressureLevel || 'low'));
   }
   return hp;
 }
-syncHardwareLimits();
+const initialHp = syncHardwareLimits();
+let lastPressureLevel = (initialHp && initialHp.memory && initialHp.memory.pressureLevel) || 'ok';
+const ramWatchdogTimer = setInterval(() => {
+  if (isTestMockMode()) return;
+  const hasActive = typeof execRegistry.activeTurnCount === 'function' && execRegistry.activeTurnCount() > 0;
+  const hasIdle = typeof agyRunner.idleWorkerCount === 'function' && agyRunner.idleWorkerCount() > 0;
+  if (!hasActive && !hasIdle) return;
+  const hp = syncHardwareLimits(null, { forceRefresh: true });
+  const nextLevel = (hp && hp.memory && hp.memory.pressureLevel) || 'ok';
+  if (lastPressureLevel === 'critical' && (nextLevel === 'ok' || nextLevel === 'warn')) {
+    if (orchestrator && typeof orchestrator.drainQueue === 'function') {
+      orchestrator.drainQueue().catch(() => {});
+    }
+  }
+  lastPressureLevel = nextLevel;
+}, 15000);
+if (typeof ramWatchdogTimer.unref === 'function') ramWatchdogTimer.unref();
 // Event-Driven Quota Sync (boot, turn_done, account_switch, manual)
 const quotaTracker = createQuotaTracker({ dataDir: DATA_DIR, resolveAgyBin, buildChildEnv });
 // Multi-Account & OAuth Manager
@@ -317,6 +386,20 @@ const accountManager = createAccountManager({
 });
 // LAN-Only PIN Lock & Pure SVG QR Manager
 const lanSecurity = createLanSecurityManager({ dataDir: DATA_DIR, port: PORT });
+// v1.2.5 Repo Manager, Marketplace & Benchmark
+const repoMarketplace = createRepoMarketplace({ dataDir: DATA_DIR });
+const repoManager = createRepoManager({
+  dataDir: DATA_DIR,
+  agyBin: resolveAgyBin(),
+  marketplace: repoMarketplace,
+});
+const repoBenchmark = createRepoBenchmark({
+  dataDir: DATA_DIR,
+  getEnabledPlugins: () => repoManager.getEnabledPluginNamesSync(),
+  execRegistry,
+  repoManager,
+  agyBin: resolveAgyBin(),
+});
 // 30-min Deep-Sleep idle warm-pool flush & Wake-Lock state
 let lastActivityTs = Date.now();
 let wakeLockActive = false;
@@ -332,17 +415,29 @@ if (!isTestMockMode()) {
   if (typeof bq.unref === 'function') bq.unref();
 }
 
+let orchestrator = null;
 const sharedCtx = {
   isShuttingDown: () => isServerShuttingDown,
   SSE_HEARTBEAT_MS, MAX_TURN_BUFFER_BYTES, execRegistry, tabsStore, quickNotify,
   taskNotify, agentCoord, extractContextUsageFromStep, readLatestUsageFromTranscriptSync, syncHardwareLimits,
-  freeTgpt, agyRunner, quotaTracker, getModelTier, isTestMockMode,
+  freeTgpt, agyRunner, quotaTracker, getModelTier, evaluateRamAdmission, resolveModelAndThinking, isTestMockMode, repoBenchmark,
   terminateChildProcess, fs, spawn, stripAnsi, sendJson,
   readJsonBody, resolveAgyBin, buildChildEnv, subagentsStore, resolveSubagentExecutionProfile,
   isSafeId, validateModelId, btwRamStore, crypto, COORD_CLI_PATH,
   SLOT_LIMITS, attachmentsStore, TIER_HEAVY, TIER_LIGHT, tierLabel,
   VALID_MODES, VALID_EFFORTS, BTW_TIMEOUT_MS, parseBtwCommand, resolveBtwExecutionConfig,
   summarizeLiveTurnForBtw, buildBtwPrompt, ensureChatSandboxDir,
+  onSlotFreed: () => {
+    if (orchestrator && typeof orchestrator.drainQueue === 'function') {
+      orchestrator.drainQueue().catch(() => {});
+    }
+  },
+  onTurnProgress: (turnRecord, payload) => {
+    if (orchestrator) orchestrator.onTurnProgress(turnRecord, payload);
+  },
+  onTurnCompleted: (turnRecord) => {
+    if (orchestrator) orchestrator.onTurnCompleted(turnRecord);
+  },
 };
 
 const createTurnStream = require('./lib/turn-stream');
@@ -383,10 +478,20 @@ Object.assign(sharedCtx, tabsHandlers);
 const createChatHandlers = require('./lib/handlers-chat');
 const chatHandlers = createChatHandlers(sharedCtx);
 const {
-  handleGetTurnStatus, handleGetTurnStream, handlePostChat,
+  handleGetTurnStatus, handleGetTurnStream, startChatTurn, handlePostChat,
   handlePostStop,
 } = chatHandlers;
 Object.assign(sharedCtx, chatHandlers);
+
+orchestrator = createOrchestratorEngine({
+  execRegistry,
+  tabsStore,
+  subagentsStore,
+  agentCoord,
+  startChatTurn,
+  stopSingleTurn,
+  dataDir: DATA_DIR,
+});
 
 const createBtwHandlers = require('./lib/handlers-btw');
 const btwHandlers = createBtwHandlers(sharedCtx);
@@ -589,22 +694,12 @@ const server = http.createServer((req, res) => {
 
   // Serve /i18n.js and lazy-loaded /locales/*.json
   if (isGetOrHead && pathname === '/i18n.js') {
-    try {
-      const content = fs.readFileSync(path.join(PUBLIC_DIR, 'i18n.js'));
-      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
-      return res.end(req.method === 'HEAD' ? undefined : content);
-    } catch {
-      return sendJson(res, 404, { ok: false, error: 'i18n.js not found' });
-    }
+    uiManager.serveCachedPublicFile(req, res, 'i18n.js', { 'Cache-Control': 'no-cache' });
+    return;
   }
   if (isGetOrHead && /^\/locales\/(vi|en|zh|ja|es|ru)\.json$/.test(pathname)) {
-    try {
-      const content = fs.readFileSync(path.join(PUBLIC_DIR, pathname));
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
-      return res.end(req.method === 'HEAD' ? undefined : content);
-    } catch {
-      return sendJson(res, 404, { ok: false, error: 'Locale not found' });
-    }
+    uiManager.serveCachedPublicFile(req, res, pathname.slice(1), { 'Cache-Control': 'no-cache' });
+    return;
   }
 
   if (isGetOrHead && pathname === '/health') {
@@ -895,6 +990,204 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Multi-Agent Orchestrator v2 API (/api/orchestrator/*)
+  if (req.method === 'GET' && pathname === '/api/orchestrator/state') {
+    const qCwd = urlObj.searchParams.get('cwd') || '';
+    sendJson(res, 200, orchestrator.getState({ cwd: qCwd }));
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/orchestrator/stream') {
+    const qCwd = urlObj.searchParams.get('cwd') || '';
+    initSseStream(req, res);
+    let closed = false;
+    let throttleTimer = null;
+
+    const pushSnapshot = () => {
+      if (closed || res.writableEnded || res.destroyed) return;
+      try {
+        const snap = orchestrator.getState({ cwd: qCwd });
+        res.write(`data: ${JSON.stringify({ type: 'snapshot', state: snap })}\n\n`);
+      } catch {}
+    };
+
+    const scheduleThrottled = () => {
+      if (closed || throttleTimer) return;
+      throttleTimer = setTimeout(() => {
+        throttleTimer = null;
+        pushSnapshot();
+      }, 250);
+      if (typeof throttleTimer.unref === 'function') throttleTimer.unref();
+    };
+
+    pushSnapshot();
+
+    const unsubOrch = orchestrator.subscribe((evt) => {
+      if (evt && evt.kind === 'progress') {
+        scheduleThrottled();
+      } else {
+        if (throttleTimer) {
+          clearTimeout(throttleTimer);
+          throttleTimer = null;
+        }
+        pushSnapshot();
+      }
+    });
+    const unsubCoord = agentCoord.subscribe(() => {
+      scheduleThrottled();
+    });
+
+    const hbTimer = setInterval(() => {
+      if (closed || res.writableEnded || res.destroyed) return;
+      try {
+        res.write(': ping\n\n');
+      } catch {}
+    }, 15000);
+    if (typeof hbTimer.unref === 'function') hbTimer.unref();
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      unsubOrch();
+      unsubCoord();
+      clearInterval(hbTimer);
+      if (throttleTimer) {
+        clearTimeout(throttleTimer);
+        throttleTimer = null;
+      }
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/orchestrator/dispatch') {
+    readJsonBody(req)
+      .then((body) => orchestrator.dispatchRun(body || {}))
+      .then((result) => sendJson(res, 200, result))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/orchestrator/stop') {
+    readJsonBody(req)
+      .then((body) => sendJson(res, 200, orchestrator.stopTask(body || {})))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/orchestrator/retry') {
+    readJsonBody(req)
+      .then((body) => orchestrator.retryTask(body || {}))
+      .then((result) => sendJson(res, 200, result))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/orchestrator/followup') {
+    readJsonBody(req)
+      .then((body) => orchestrator.followupTab(body || {}))
+      .then((result) => sendJson(res, 200, result))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/orchestrator/clear') {
+    readJsonBody(req)
+      .then((body) => sendJson(res, 200, orchestrator.clearCompletedRuns(body || {})))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+
+  // v1.2.5 Repo Manager, Marketplace, Benchmarks & System Cleanup
+  if (req.method === 'GET' && pathname === '/api/repos') {
+    repoManager.scanEnvironment()
+      .then((r) => sendJson(res, 200, r))
+      .catch((err) => sendJson(res, err.statusCode || 500, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/repos/history') {
+    const limit = Number(urlObj.searchParams.get('limit')) || 50;
+    sendJson(res, 200, repoManager.getHistory({ limit }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/repos/toggle') {
+    readJsonBody(req)
+      .then((body) => repoManager.togglePlugin(body || {}))
+      .then((r) => sendJson(res, 200, r))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/repos/update') {
+    readJsonBody(req)
+      .then((body) => repoManager.updateRepo(body || {}))
+      .then((r) => sendJson(res, 200, r))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/repos/remove') {
+    readJsonBody(req)
+      .then((body) => repoManager.removeItem(body || {}))
+      .then((r) => sendJson(res, 200, r))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/repos/reinstall') {
+    readJsonBody(req)
+      .then((body) => repoManager.reinstallFromHistory(body || {}))
+      .then((r) => sendJson(res, 200, r))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/marketplace') {
+    sendJson(res, 200, repoMarketplace.getCatalog());
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/marketplace/search') {
+    const q = urlObj.searchParams.get('q') || '';
+    const gh = urlObj.searchParams.get('github');
+    const includeGitHub = gh !== '0' && gh !== 'false';
+    repoMarketplace.searchRepos({ query: q, includeGitHub })
+      .then((r) => sendJson(res, 200, r))
+      .catch((err) => sendJson(res, err.statusCode || 500, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/marketplace/check') {
+    readJsonBody(req)
+      .then((body) => sendJson(res, 200, repoMarketplace.checkRepo(body || {})))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/benchmarks') {
+    sendJson(res, 200, repoBenchmark.getOverview());
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/benchmarks/compare') {
+    const pluginName = urlObj.searchParams.get('plugin') || '';
+    const pivotTs = Number(urlObj.searchParams.get('pivotTs')) || 0;
+    sendJson(res, 200, repoBenchmark.compare({ pluginName, pivotTs }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/benchmarks/snapshot') {
+    readJsonBody(req)
+      .then((body) => repoBenchmark.takeSnapshot(body || {}))
+      .then((r) => sendJson(res, 200, r))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/benchmarks/ab') {
+    readJsonBody(req)
+      .then((body) => repoBenchmark.runAbCheck(body || {}))
+      .then((r) => sendJson(res, 200, r))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/system/cleanup') {
+    readJsonBody(req)
+      .then((body) => runSystemCleanup({
+        dataDir: DATA_DIR,
+        attachmentsStore,
+        maxAgeDays: body && body.maxAgeDays !== undefined ? Number(body.maxAgeDays) : 7,
+      }))
+      .then((r) => sendJson(res, 200, r))
+      .catch((err) => sendJson(res, err.statusCode || 400, { ok: false, error: err.message }));
+    return;
+  }
+
   // Turn Execution, SSE & /btw
   if (req.method === 'GET' && pathname === '/api/turn/status') {
     handleGetTurnStatus(urlObj, res);
@@ -950,12 +1243,12 @@ const server = http.createServer((req, res) => {
     // Multi-Account Hot-Swap & Web OAuth endpoints
     // GET/POST /api/system/wakelock
     if (req.method === 'GET' && pathname === '/api/system/wakelock') {
-      return sendJson(res, 200, { ok: true, active: wakeLockActive, isTermux: !require('./lib/termux-bridge').isDesktopNoopMode() });
+      return sendJson(res, 200, { ok: true, active: wakeLockActive, isTermux: !termuxBridge.isDesktopNoopMode() });
     }
     if (req.method === 'POST' && pathname === '/api/system/wakelock') {
       return readJsonBody(req).then((b) => {
         wakeLockActive = Boolean(b && b.active);
-        if (!require('./lib/termux-bridge').isDesktopNoopMode()) {
+        if (!termuxBridge.isDesktopNoopMode()) {
           const bin = '/data/data/com.termux/files/usr/bin/' + (wakeLockActive ? 'termux-wake-lock' : 'termux-wake-unlock');
           try { if (fs.existsSync(bin)) spawn(bin, [], { stdio: 'ignore', detached: true }).unref(); } catch {}
         }
@@ -976,21 +1269,31 @@ const server = http.createServer((req, res) => {
       return sendJson(res, 200, { ok: true, ...st });
     }
     if (req.method === 'GET' && pathname === '/api/accounts/oauth/stream') {
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
-      const sendEvt = (ev) => { try { res.write(`data: ${JSON.stringify(ev)}\n\n`); } catch {} };
+      initSseStream(req, res);
+      let closed = false;
+      const sendEvt = (ev) => {
+        if (closed || res.writableEnded || res.destroyed) return;
+        try { res.write(`data: ${JSON.stringify(ev)}\n\n`); } catch {}
+      };
       const cur = accountManager.getStatus();
       sendEvt({ type: 'oauth_status', oauth: cur.oauth, activeProfileId: cur.activeProfileId });
       const unsub = typeof accountManager.subscribeOAuth === 'function'
         ? accountManager.subscribeOAuth((ev) => sendEvt(ev))
         : () => {};
-      const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 15000);
+      const hb = setInterval(() => {
+        if (!closed && !res.writableEnded && !res.destroyed) {
+          try { res.write(': ping\n\n'); } catch {}
+        }
+      }, 15000);
       if (typeof hb.unref === 'function') hb.unref();
-      req.on('close', () => { clearInterval(hb); try { unsub(); } catch {} });
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(hb);
+        try { unsub(); } catch {}
+      };
+      req.on('close', cleanup);
+      res.on('close', cleanup);
       return;
     }
     if (req.method === 'POST' && pathname === '/api/accounts/oauth/callback') {
@@ -1000,18 +1303,28 @@ const server = http.createServer((req, res) => {
       }).catch((e) => sendJson(res, 400, { ok: false, error: e.message }));
     }
     if (req.method === 'GET' && pathname === '/api/quota/stream') {
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
-      const sendEvt = (ev) => { try { res.write(`data: ${JSON.stringify(ev)}\n\n`); } catch {} };
+      initSseStream(req, res);
+      let closed = false;
+      const sendEvt = (ev) => {
+        if (closed || res.writableEnded || res.destroyed) return;
+        try { res.write(`data: ${JSON.stringify(ev)}\n\n`); } catch {}
+      };
       sendEvt({ type: 'quota_update', quota: quotaTracker.getState(), refreshing: typeof quotaTracker.isRefreshing === 'function' ? quotaTracker.isRefreshing() : false });
       const unsub = typeof quotaTracker.subscribe === 'function' ? quotaTracker.subscribe((ev) => sendEvt(ev)) : () => {};
-      const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 20000);
+      const hb = setInterval(() => {
+        if (!closed && !res.writableEnded && !res.destroyed) {
+          try { res.write(': ping\n\n'); } catch {}
+        }
+      }, 20000);
       if (typeof hb.unref === 'function') hb.unref();
-      req.on('close', () => { clearInterval(hb); try { unsub(); } catch {} });
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(hb);
+        try { unsub(); } catch {}
+      };
+      req.on('close', cleanup);
+      res.on('close', cleanup);
       return;
     }
     if (req.method === 'GET' && pathname === '/api/quota') {
@@ -1025,17 +1338,29 @@ const server = http.createServer((req, res) => {
         .catch((err) => sendJson(res, 500, { ok: false, error: err.message || 'Quota refresh failed' }));
     }
     if (req.method === 'GET' && pathname === '/api/system/hardware') {
-      const profile = syncHardwareLimits();
-      return sendJson(res, 200, { ok: true, profile, profiles: HARDWARE_PROFILES, slots: execRegistry.slotSnapshot() });
+      const profile = syncHardwareLimits(null, { forceRefresh: true });
+      const warmPool = {
+        idle: typeof agyRunner.idleWorkerCount === 'function' ? agyRunner.idleWorkerCount() : 0,
+        active: typeof agyRunner.activeWorkerCount === 'function' ? agyRunner.activeWorkerCount() : 0,
+      };
+      return sendJson(res, 200, { ok: true, profile, profiles: HARDWARE_PROFILES, slots: execRegistry.slotSnapshot(), warmPool });
     }
     if (req.method === 'POST' && pathname === '/api/system/hardware') {
       return readJsonBody(req).then((body) => {
         const nextMode = String((body && body.overrideMode) || 'auto').trim().toLowerCase();
-        if (nextMode !== 'auto' && !HARDWARE_PROFILES[nextMode]) {
+        const normalized = normalizeProfileKey(nextMode);
+        if (!normalized) {
           return sendJson(res, 400, { ok: false, error: 'Cấu hình override không hợp lệ.' });
         }
-        const profile = syncHardwareLimits(nextMode);
-        return sendJson(res, 200, { ok: true, profile, profiles: HARDWARE_PROFILES, slots: execRegistry.slotSnapshot() });
+        const profile = syncHardwareLimits(normalized, { forceRefresh: true });
+        if (orchestrator && typeof orchestrator.drainQueue === 'function') {
+          orchestrator.drainQueue().catch(() => {});
+        }
+        const warmPool = {
+          idle: typeof agyRunner.idleWorkerCount === 'function' ? agyRunner.idleWorkerCount() : 0,
+          active: typeof agyRunner.activeWorkerCount === 'function' ? agyRunner.activeWorkerCount() : 0,
+        };
+        return sendJson(res, 200, { ok: true, profile, profiles: HARDWARE_PROFILES, slots: execRegistry.slotSnapshot(), warmPool });
       }).catch((err) => sendJson(res, 400, { ok: false, error: err.message || 'Invalid JSON' }));
     }
     if (req.method === 'GET' && pathname === '/api/clipboard') {

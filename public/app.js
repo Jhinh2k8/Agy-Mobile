@@ -85,16 +85,31 @@
     openOrchestratorModalBtn: document.getElementById('openOrchestratorModalBtn'),
     orchestratorModalBackdrop: document.getElementById('orchestratorModalBackdrop'),
     closeOrchestratorModalBtn: document.getElementById('closeOrchestratorModalBtn'),
+    orchLiveBadge: document.getElementById('orchLiveBadge'),
     orchRefreshBtn: document.getElementById('orchRefreshBtn'),
+    orchStopAllBtn: document.getElementById('orchStopAllBtn'),
     orchCwdLabel: document.getElementById('orchCwdLabel'),
+    orchSlotsSummary: document.getElementById('orchSlotsSummary'),
+    orchStatsStrip: document.getElementById('orchStatsStrip'),
+    orchModalTabs: document.getElementById('orchModalTabs'),
+    orchPaneDispatch: document.getElementById('orchPaneDispatch'),
+    orchPaneMonitor: document.getElementById('orchPaneMonitor'),
+    orchPaneBoard: document.getElementById('orchPaneBoard'),
+    orchGoalInput: document.getElementById('orchGoalInput'),
+    orchReuseTabToggle: document.getElementById('orchReuseTabToggle'),
+    orchPresetBeFeBtn: document.getElementById('orchPresetBeFeBtn'),
     orchWorkersDraftList: document.getElementById('orchWorkersDraftList'),
     orchAddWorkerBtn: document.getElementById('orchAddWorkerBtn'),
     orchLaunchBtn: document.getElementById('orchLaunchBtn'),
     orchConflictsBox: document.getElementById('orchConflictsBox'),
+    orchRunsList: document.getElementById('orchRunsList'),
+    orchClearRunsBtn: document.getElementById('orchClearRunsBtn'),
     orchPeersList: document.getElementById('orchPeersList'),
     orchBoardMessages: document.getElementById('orchBoardMessages'),
+    orchMsgTargetSelect: document.getElementById('orchMsgTargetSelect'),
     orchMsgInput: document.getElementById('orchMsgInput'),
     orchSendMsgBtn: document.getElementById('orchSendMsgBtn'),
+    orchClearBoardBtn: document.getElementById('orchClearBoardBtn'),
     openSubagentsFromSettingsBtn: document.getElementById('openSubagentsFromSettingsBtn'),
     openCustomModelsBtn: document.getElementById('openCustomModelsBtn'),
     subagentModalBackdrop: document.getElementById('subagentModalBackdrop'),
@@ -222,6 +237,30 @@
     btwPromptInput: document.getElementById('btwPromptInput'),
     btwSendOrStopBtn: document.getElementById('btwSendOrStopBtn'),
     toast: document.getElementById('toast'),
+    settingsTabsBar: document.getElementById('settingsTabsBar'),
+    settingsPaneQuota: document.getElementById('settingsPaneQuota'),
+    settingsPaneRepos: document.getElementById('settingsPaneRepos'),
+    settingsPaneSystem: document.getElementById('settingsPaneSystem'),
+    settingsPaneUi: document.getElementById('settingsPaneUi'),
+    v125ReposRefreshBtn: document.getElementById('v125ReposRefreshBtn'),
+    v125ReposSummary: document.getElementById('v125ReposSummary'),
+    v125PluginsList: document.getElementById('v125PluginsList'),
+    v125GitReposList: document.getElementById('v125GitReposList'),
+    v125BinariesList: document.getElementById('v125BinariesList'),
+    v125HistoryList: document.getElementById('v125HistoryList'),
+    v125MarketSearchInput: document.getElementById('v125MarketSearchInput'),
+    v125MarketGithubToggle: document.getElementById('v125MarketGithubToggle'),
+    v125MarketSearchBtn: document.getElementById('v125MarketSearchBtn'),
+    v125MarketStatusNote: document.getElementById('v125MarketStatusNote'),
+    v125MarketList: document.getElementById('v125MarketList'),
+    v125BenchPluginSelect: document.getElementById('v125BenchPluginSelect'),
+    v125BenchCompareBtn: document.getElementById('v125BenchCompareBtn'),
+    v125BenchSnapshotBtn: document.getElementById('v125BenchSnapshotBtn'),
+    v125BenchAbBtn: document.getElementById('v125BenchAbBtn'),
+    v125BenchResultBox: document.getElementById('v125BenchResultBox'),
+    v125BenchSnapshotsList: document.getElementById('v125BenchSnapshotsList'),
+    v125SystemCleanupBtn: document.getElementById('v125SystemCleanupBtn'),
+    v125SystemCleanupStatus: document.getElementById('v125SystemCleanupStatus'),
   };
 
   function loadQuickPrompts() {
@@ -508,27 +547,29 @@
     els.tokenProgressFill.classList.toggle('danger', isDanger);
     els.tokenProgressFill.classList.toggle('warn', isWarn);
 
-    els.tokPopTotal.textContent = `${baseTokens.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}`;
-    const cacheExtra =
-      bd.cacheCreationTokens > 0
-        ? ` (+${bd.cacheCreationTokens.toLocaleString('en-US')} tạo cache)`
-        : '';
-    els.tokPopCacheRead.textContent = `${(bd.cacheReadTokens || 0).toLocaleString('en-US')}${cacheExtra}`;
-    els.tokPopInput.textContent = (bd.inputTokens || 0).toLocaleString('en-US');
-    els.tokPopOutput.textContent = (bd.outputTokens || 0).toLocaleString('en-US');
-    els.tokPopThinking.textContent = (bd.thinkingTokens || 0).toLocaleString('en-US');
+    if (els.tokenPopover && els.tokenPopover.classList.contains('open')) {
+      els.tokPopTotal.textContent = `${baseTokens.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}`;
+      const cacheExtra =
+        bd.cacheCreationTokens > 0
+          ? ` (+${bd.cacheCreationTokens.toLocaleString('en-US')} tạo cache)`
+          : '';
+      els.tokPopCacheRead.textContent = `${(bd.cacheReadTokens || 0).toLocaleString('en-US')}${cacheExtra}`;
+      els.tokPopInput.textContent = (bd.inputTokens || 0).toLocaleString('en-US');
+      els.tokPopOutput.textContent = (bd.outputTokens || 0).toLocaleString('en-US');
+      els.tokPopThinking.textContent = (bd.thinkingTokens || 0).toLocaleString('en-US');
 
-    if (draftTokens > 0) {
-      els.tokPopDraftRow.style.display = 'flex';
-      els.tokPopDraft.textContent = `+${draftTokens.toLocaleString('en-US')}`;
-    } else {
-      els.tokPopDraftRow.style.display = 'none';
+      if (draftTokens > 0) {
+        els.tokPopDraftRow.style.display = 'flex';
+        els.tokPopDraft.textContent = `+${draftTokens.toLocaleString('en-US')}`;
+      } else {
+        els.tokPopDraftRow.style.display = 'none';
+      }
+
+      const warnNote = isDanger
+        ? ' · Sắp chạm ngưỡng 256k!'
+        : (isWarn ? ' · Nên cân nhắc /compact' : '');
+      els.tokPopPercent.textContent = `${(ratio * 100).toFixed(1)}%${warnNote}`;
     }
-
-    const warnNote = isDanger
-      ? ' · Sắp chạm ngưỡng 256k!'
-      : (isWarn ? ' · Nên cân nhắc /compact' : '');
-    els.tokPopPercent.textContent = `${(ratio * 100).toFixed(1)}%${warnNote}`;
   }
 
   // ===== SMART SLOT POLLING (TIẾT KIỆM PIN MOBILE — TẮT POLL KHI RẢNH) =====
@@ -1409,6 +1450,31 @@
     let startedAtEpochMs = 0;
     let isChatbotCard = false;
     let hasImportantLog = false;
+    let cachedMdPrefix = '';
+    let cachedMdPrefixHtml = '';
+
+    function findSafeMarkdownSplit(md) {
+      const maxSplit = md.length - 80;
+      if (maxSplit <= 1000) return -1;
+      let fenceCount = 0;
+      let idx = 0;
+      let lastSafe = -1;
+      while (idx < maxSplit) {
+        const nextFence = md.indexOf('```', idx);
+        const nextBreak = md.indexOf('\n\n', idx);
+        if (nextBreak === -1 || nextBreak >= maxSplit) break;
+        if (nextFence !== -1 && nextFence < nextBreak) {
+          fenceCount += 1;
+          idx = nextFence + 3;
+        } else {
+          if (fenceCount % 2 === 0 && nextBreak > 1000) {
+            lastSafe = nextBreak + 2;
+          }
+          idx = nextBreak + 2;
+        }
+      }
+      return lastSafe;
+    }
 
     const syncLogsVisibility = () => {
       const hasAnyRow = logEntries.childElementCount > 0;
@@ -1445,7 +1511,7 @@
           if (!document.hidden) {
             liveTimer.textContent = formatElapsedSeconds(Date.now() - startedAtEpochMs);
           }
-        }, 200);
+        }, 1000);
       },
       setStartedAtEpoch(epochMs) {
         if (typeof epochMs === 'number' && epochMs > 0) {
@@ -1503,6 +1569,31 @@
         if (!markdown && showCursor) {
           mdBody.innerHTML = '<span class="typing-cursor"></span>';
           return;
+        }
+        if (showCursor && markdown && markdown.length > 3000) {
+          let splitPos = -1;
+          if (cachedMdPrefix && markdown.startsWith(cachedMdPrefix) && markdown.length - cachedMdPrefix.length < 2500) {
+            splitPos = cachedMdPrefix.length;
+          } else {
+            splitPos = findSafeMarkdownSplit(markdown);
+            if (splitPos > 0) {
+              const nextPrefix = markdown.slice(0, splitPos);
+              if (nextPrefix !== cachedMdPrefix) {
+                cachedMdPrefix = nextPrefix;
+                cachedMdPrefixHtml = renderMarkdownSafe(nextPrefix);
+              }
+            }
+          }
+          if (splitPos > 0 && cachedMdPrefixHtml) {
+            const tail = markdown.slice(cachedMdPrefix.length);
+            const tailHtml = tail ? renderMarkdownSafe(tail) : '';
+            mdBody.innerHTML = cachedMdPrefixHtml + tailHtml + '<span class="typing-cursor"></span>';
+            return;
+          }
+        }
+        if (!showCursor) {
+          cachedMdPrefix = '';
+          cachedMdPrefixHtml = '';
         }
         mdBody.innerHTML = renderMarkdownSafe(markdown) + (showCursor ? '<span class="typing-cursor"></span>' : '');
       },
@@ -1569,14 +1660,18 @@
 
   const {
     setOrchestratorModalOpen,
+    switchOrchestratorTab,
     addDraftWorkerRow,
+    applyPresetBeFe,
     launchParallelWorkers,
     refreshOrchestratorBoard,
+    stopAllRuns,
+    clearFinishedRuns,
+    clearBoardMessages,
     sendBoardDirective,
   } = window.__POCKET_AGY_MODULES.createOrchestrator({
     els, state, showToast, toggleSettings, formatRelativeTime,
-    applyServerTabsIndex, setCachedTabMessages, switchTab,
-    executeTurnStreamForTab, resolveSubagentTag,
+    applyServerTabsIndex, switchTab,
   });
 
   const {
@@ -2114,8 +2209,16 @@
     if (e.target === els.orchestratorModalBackdrop) setOrchestratorModalOpen(false);
   });
   els.orchRefreshBtn.addEventListener('click', () => refreshOrchestratorBoard());
+  els.orchStopAllBtn.addEventListener('click', () => stopAllRuns());
+  els.orchModalTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('.ui-tab-btn');
+    if (btn && btn.dataset.orchtab) switchOrchestratorTab(btn.dataset.orchtab);
+  });
+  els.orchPresetBeFeBtn.addEventListener('click', () => applyPresetBeFe());
   els.orchAddWorkerBtn.addEventListener('click', () => addDraftWorkerRow());
   els.orchLaunchBtn.addEventListener('click', () => launchParallelWorkers());
+  els.orchClearRunsBtn.addEventListener('click', () => clearFinishedRuns());
+  els.orchClearBoardBtn.addEventListener('click', () => clearBoardMessages());
   els.orchSendMsgBtn.addEventListener('click', () => sendBoardDirective());
   els.orchMsgInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -2861,6 +2964,8 @@
     } catch { return ''; }
   }
 
+  let lastQuotaChipText = '';
+
   function renderQuotaUi() {
     const q = latestQuotaState;
     if (els.refreshQuotaBtn) {
@@ -2873,19 +2978,30 @@
     const gDelta = q.delta && q.delta.gemini ? `(${q.delta.gemini > 0 ? '+' : ''}${q.delta.gemini}%)` : '';
     if (els.quotaChipBadge) {
       const spin = quotaRefreshing ? ' ⏳' : '';
-      els.quotaChipBadge.textContent = `🔋 G:${gMin}%${gDelta} | C:${cMin}%${spin}`;
+      const chipText = `🔋 G:${gMin}%${gDelta} | C:${cMin}%${spin}`;
+      if (chipText !== lastQuotaChipText) {
+        lastQuotaChipText = chipText;
+        els.quotaChipBadge.textContent = chipText;
+      }
       els.quotaChipBadge.style.borderColor = q.geminiExhausted ? 'rgba(239,68,68,0.75)' : (q.geminiLowWarning ? 'rgba(245,158,11,0.75)' : '');
     }
-    const clock = fmtUpdatedClock(q.updatedAt);
-    if (els.quotaGeminiText) {
-      els.quotaGeminiText.textContent = `🔋 Gemini: 5h ${fmtCycle(q.gemini.fiveHour)} | Week ${fmtCycle(q.gemini.weekly)}${clock}`;
-    }
-    if (els.quotaThirdPartyText) {
-      els.quotaThirdPartyText.textContent = `🧩 Claude/GPT: 5h ${fmtCycle(q.thirdParty.fiveHour)} | Week ${fmtCycle(q.thirdParty.weekly)}`;
-    }
-    if (els.quotaFallbackBanner) {
-      els.quotaFallbackBanner.style.display = q.fallbackSuggestion ? 'block' : 'none';
-      els.quotaFallbackBanner.textContent = q.fallbackSuggestion ? ('⚠️ ' + q.fallbackSuggestion.message) : '';
+    const showDetails =
+      els.settingsPanel &&
+      els.settingsPanel.classList.contains('open') &&
+      els.settingsPaneQuota &&
+      els.settingsPaneQuota.classList.contains('active');
+    if (showDetails) {
+      const clock = fmtUpdatedClock(q.updatedAt);
+      if (els.quotaGeminiText) {
+        els.quotaGeminiText.textContent = `🔋 Gemini: 5h ${fmtCycle(q.gemini.fiveHour)} | Week ${fmtCycle(q.gemini.weekly)}${clock}`;
+      }
+      if (els.quotaThirdPartyText) {
+        els.quotaThirdPartyText.textContent = `🧩 Claude/GPT: 5h ${fmtCycle(q.thirdParty.fiveHour)} | Week ${fmtCycle(q.thirdParty.weekly)}`;
+      }
+      if (els.quotaFallbackBanner) {
+        els.quotaFallbackBanner.style.display = q.fallbackSuggestion ? 'block' : 'none';
+        els.quotaFallbackBanner.textContent = q.fallbackSuggestion ? ('⚠️ ' + q.fallbackSuggestion.message) : '';
+      }
     }
 
     // Tu dong refresh 1 lan khi dong ho reset ve Ready! (cooldown 60s)
@@ -2970,7 +3086,16 @@
   fetchQuotaStatus(false);
   setInterval(() => { if (!document.hidden && latestQuotaState) renderQuotaUi(); }, 1000);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
+    if (document.hidden) {
+      if (quotaEventSource) {
+        try { quotaEventSource.close(); } catch {}
+        quotaEventSource = null;
+      }
+      if (quotaReconnectTimer) {
+        clearTimeout(quotaReconnectTimer);
+        quotaReconnectTimer = null;
+      }
+    } else {
       connectQuotaStream();
       renderQuotaUi();
     }
@@ -2980,13 +3105,44 @@
   function applyHardwareProfileUi(d) {
     if (!d || !d.profile) return;
     const p = d.profile, m = p.memory || {};
+    if (d.profiles && typeof d.profiles === 'object' && els.hwOverrideSelect) {
+      els.hwOverrideSelect.textContent = '';
+      const autoOpt = document.createElement('option');
+      autoOpt.value = 'auto';
+      autoOpt.textContent = 'Auto (RAM/Swap)';
+      els.hwOverrideSelect.appendChild(autoOpt);
+      for (const [key, prof] of Object.entries(d.profiles)) {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = (prof && typeof prof === 'object' ? prof.label : prof) || key;
+        els.hwOverrideSelect.appendChild(opt);
+      }
+    }
+    if (els.hwOverrideSelect) {
+      const targetVal = p.overrideMode || 'auto';
+      els.hwOverrideSelect.value = targetVal;
+      if (els.hwOverrideSelect.value !== targetVal) els.hwOverrideSelect.value = 'auto';
+    }
+    const hMax = p.effectiveHeavySlots ?? p.maxHeavySlots ?? 2;
+    const lMax = p.effectiveLightSlots ?? p.maxLightSlots ?? 6;
     const aG = m.availMb ? (m.availMb / 1024).toFixed(1) : '--', tG = m.totalMb ? (m.totalMb / 1024).toFixed(1) : '--';
     if (els.ramChipBadge) {
-      els.ramChipBadge.textContent = `🧠 ${aG}/${tG}G (${p.tierKey || '2/2'})`;
-      els.ramChipBadge.style.borderColor = m.lowMemoryPressure ? 'rgba(239,68,68,0.6)' : '';
+      els.ramChipBadge.textContent = `🧠 ${aG}/${tG}G (${hMax}/${lMax})`;
+      if (m.lowMemoryPressure || m.pressureLevel === 'critical') {
+        els.ramChipBadge.style.borderColor = 'rgba(239,68,68,0.7)';
+      } else if (m.warnMemoryPressure || m.pressureLevel === 'warn') {
+        els.ramChipBadge.style.borderColor = 'rgba(245,158,11,0.7)';
+      } else {
+        els.ramChipBadge.style.borderColor = '';
+      }
     }
-    if (els.hwProfileStatusText) els.hwProfileStatusText.textContent = `🧠 ${p.label} | Free ${m.availMb || 0}MB RAM / ${m.swapFreeMb || 0}MB Swap`;
-    if (els.hwOverrideSelect && p.overrideMode) els.hwOverrideSelect.value = p.overrideMode;
+    if (els.hwProfileStatusText) {
+      const swapPct = m.swapTotalMb ? Math.round(((m.swapFreeMb || 0) / m.swapTotalMb) * 100) : null;
+      const swapText = swapPct !== null ? `${m.swapFreeMb || 0}MB Swap (${swapPct}%)` : `${m.swapFreeMb || 0}MB Swap`;
+      const warmText = d.warmPool ? ` · Warm ${d.warmPool.idle ?? 0}/${p.maxIdleWarmWorkers ?? 0}` : '';
+      els.hwProfileStatusText.textContent = `🧠 ${p.label} | Free ${m.availMb || 0}MB RAM / ${swapText}${warmText}`;
+    }
+    if (d.slots && typeof renderSlotChip === 'function') renderSlotChip(d.slots);
   }
   async function refreshHardwareStatus() {
     if (document.hidden) return;
@@ -3194,12 +3350,23 @@
     }
   });
 
+  const v125Manager = window.__POCKET_AGY_MODULES.createV125Manager({
+    els,
+    state,
+    showToast,
+    formatBytes,
+    formatRelativeTime,
+  });
+
   const onToggleSettingsClick = () => {
     toggleSettings();
     if (els.settingsPanel.classList.contains('open')) {
       loadTaskNotifyStatus();
       loadQuickNotifyStatus();
       syncPwaInstallUi();
+      if (v125Manager.getActiveSettingsTab() === 'repos') {
+        v125Manager.loadAllReposData();
+      }
     }
   };
   els.toggleSettingsArea.addEventListener('click', onToggleSettingsClick);

@@ -135,10 +135,15 @@
 
     const updateTabMetaInMemory = (patch) => {
       const t = state.tabs.find((x) => x.id === tabId);
-      if (!t) return;
+      if (!t || !patch) return;
+      const visualChanged =
+        (patch.title !== undefined && patch.title !== t.title) ||
+        (patch.pinned !== undefined && patch.pinned !== t.pinned) ||
+        (patch.archived !== undefined && patch.archived !== t.archived) ||
+        (patch.activeSubagentHandle !== undefined && patch.activeSubagentHandle !== t.activeSubagentHandle);
       Object.assign(t, patch);
       if (state.activeTabId === tabId) syncHeaderSummary();
-      renderTabBar();
+      if (visualChanged) renderTabBar();
     };
 
     const flushMarkdownNow = (showCursor = true) => {

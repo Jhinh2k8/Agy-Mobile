@@ -204,12 +204,18 @@
 
   els.cancelEditBtn.addEventListener('click', () => exitEditMode({ clearComposer: true }));
 
+  let promptInputRaf = 0;
   els.promptInput.addEventListener('input', () => {
-    autoResizeTextarea();
     updateSlashMenuFromInput();
-    updateTokenDisplay();
     syncStickySubagentUi();
     syncComposerActionState();
+    if (!promptInputRaf) {
+      promptInputRaf = requestAnimationFrame(() => {
+        promptInputRaf = 0;
+        autoResizeTextarea();
+        updateTokenDisplay();
+      });
+    }
   });
 
   els.promptInput.addEventListener('keydown', (e) => {
@@ -367,11 +373,16 @@
     }
   });
 
+  let chatScrollRaf = 0;
   els.chatViewport.addEventListener('scroll', () => {
-    const near = isNearBottom();
-    state.stickToBottom = near;
-    els.scrollBottomBtn.classList.toggle('visible', !near);
-  });
+    if (chatScrollRaf) return;
+    chatScrollRaf = requestAnimationFrame(() => {
+      chatScrollRaf = 0;
+      const near = isNearBottom();
+      state.stickToBottom = near;
+      els.scrollBottomBtn.classList.toggle('visible', !near);
+    });
+  }, { passive: true });
 
   els.scrollBottomBtn.addEventListener('click', () => scrollToBottom(true));
 

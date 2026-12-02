@@ -1,8 +1,8 @@
 {
   "name": "pocket-agy",
-  "version": "1.2.0",
+  "version": "1.2.5",
   "private": true,
-  "description": "Pocket AGY Mobile v1.2 — Trợ lý lập trình AI Antigravity đa luồng trên di động & PC",
+  "description": "Pocket AGY Mobile v1.2.5 — Trợ lý lập trình AI Antigravity đa luồng trên di động & PC",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

@@ -112,6 +112,13 @@ body.has-custom-bg.no-backdrop-blur .empty-icon {
   -webkit-backdrop-filter: none;
 }
 
+@media (max-width: 768px) {
+  body.has-custom-bg .assistant-card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 /* ===== TOP HEADER & COLLAPSIBLE SETTINGS ===== */
 .top-bar {
   position: relative;
